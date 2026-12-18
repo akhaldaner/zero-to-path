@@ -1,0 +1,49 @@
+"""Command-line interface for zero."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import sys
+
+from .maps import DEFAULT_ROOT, audit_repository, format_audit, format_subject_show, next_artifact_id
+from .verification import format_verification, verify_note
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="zero")
+    parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser("audit")
+    show = subparsers.add_parser("show")
+    show.add_argument("subject")
+    next_id = subparsers.add_parser("next-id")
+    next_id.add_argument("subject")
+    next_id.add_argument("artifact_type")
+    next_id.add_argument("--slug")
+    verify = subparsers.add_parser("verify-note")
+    verify.add_argument("path", type=Path)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.command == "audit":
+            report = audit_repository(args.root)
+            print(format_audit(report))
+            return 0 if report.ok else 1
+        if args.command == "show":
+            print(format_subject_show(args.root, args.subject))
+            return 0
+        if args.command == "next-id":
+            print(next_artifact_id(args.root, args.subject, args.artifact_type, args.slug))
+            return 0
+        if args.command == "verify-note":
+            report = verify_note(args.path)
+            print(format_verification(report))
+            return 0 if report.ok else 1
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    raise AssertionError(f"unhandled command: {args.command}")
