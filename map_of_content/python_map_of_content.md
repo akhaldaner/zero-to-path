@@ -28,7 +28,8 @@
 10. Не превращай проверку в бесконечный аудит. Ищи достаточное доказательство в заявленном scope.
 11. Имена в примерах: великие ученые. Имена переменных: читаемые, `snake_case`.
 12. Учебный артефакт выдавай одним самодостаточным Markdown-блоком.
-13. Технические строки карты не редактируй молча. Перед правкой покажи diff.
+13. Markdown-блок с внутренним кодом оформляй четырьмя обратными апострофами снаружи и тремя внутри.
+14. Технические строки карты не редактируй молча. Перед правкой покажи diff.
 
 ## 2. Активный источник и прогрессия
 
@@ -100,6 +101,7 @@ support_sources:
 - существующие ID не перенумеровываются
 - следующий ID вычисляет `zero`
 - `topic_key` отделен от `artifact_id`
+- известные artifact_id в таблице тем обрамляются как `[[artifact_id]]`
 
 ### Статусы
 
@@ -287,11 +289,11 @@ last_confirmed_session: unknown
 
 ## 7. Таблица тем
 
-| topic_key | topic | level | note_id | practice_id | exam_id | status | proposed_date | confirmed_date | evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| print-function | print(): предсказание вывода, границы и ошибки | L1 | PY-NOTE-001-print-function | PY-DRL-001-print-function-prediction | unknown | mastered | 2026-10-29 | 2026-10-30 | PETITION 2026-10-29; independent=yes; test=9/9; written=mentor_approved; verify=code run + prediction check + edge cases + error lab; error=yes; migration exception accepted |
-| variables | Переменные: имя, значение, присваивание и ввод | L1 | PY-NOTE-002-variables | PY-DRL-002-variables | unknown | mastered | 2026-11-05 | 2026-11-05 | PETITION 2026-11-05; 5/5 tasks; prediction; actual output; one deliberate break; written=mentor_approved |
-| print-sep-end | print(): параметры sep и end | L1 | PY-NOTE-003-print-sep-end | PY-DRL-003-print-sep-end | unknown | mastered | 2026-11-28 | 2026-11-28 | PETITION 2026-11-28; independent=yes; test=4/4; written=mentor_approved; verify=code run + prediction + exact output; error=yes; interleave=variables |
+| topic_key      | topic                                          | level | note_id                        | practice_id                              | exam_id | status   | proposed_date | confirmed_date | evidence                                                                                                                                                                      |
+| -------------- | ---------------------------------------------- | ----- | ------------------------------ | ---------------------------------------- | ------- | -------- | ------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| print-function | print(): предсказание вывода, границы и ошибки | L1    | [[PY-NOTE-001-print-function]] | [[PY-DRL-001-print-function-prediction]] | unknown | mastered | 2026-10-29    | 2026-10-30     | PETITION 2026-10-29; independent=yes; test=9/9; written=mentor_approved; verify=code run + prediction check + edge cases + error lab; error=yes; migration exception accepted |
+| variables      | Переменные: имя, значение, присваивание и ввод | L1    | [[PY-NOTE-002-variables]]      | [[PY-DRL-002-variables]]                 | unknown | mastered | 2026-11-05    | 2026-11-05     | PETITION 2026-11-05; 5/5 tasks; prediction; actual output; one deliberate break; written=mentor_approved                                                                      |
+| print-sep-end  | print(): параметры sep и end                   | L1    | [[PY-NOTE-003-print-sep-end]]  | [[PY-DRL-003-print-sep-end]]             | unknown | mastered | 2026-11-28    | 2026-11-28     | PETITION 2026-11-28; independent=yes; test=4/4; written=mentor_approved; verify=code run + prediction + exact output; error=yes; interleave=variables                         |
 
 Строки сортируются по `topic_key`. Старые artifact_id не меняются.
 

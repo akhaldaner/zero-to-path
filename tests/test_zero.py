@@ -7,7 +7,14 @@ import tempfile
 import unittest
 
 from zero.cli import main
-from zero.maps import DEFAULT_ROOT, audit_repository, format_subject_show, next_artifact_id
+from zero.generation import create_note
+from zero.maps import (
+    DEFAULT_ROOT,
+    audit_repository,
+    format_subject_show,
+    next_artifact_id,
+    parse_topic_rows,
+)
 from zero.verification import verify_note
 
 
@@ -24,11 +31,20 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn("mastered: 3", output)
 
     def test_next_id_uses_existing_sequence(self) -> None:
-        self.assertEqual(next_artifact_id(DEFAULT_ROOT, "PY", "NOTE"), "PY-NOTE-004")
-        self.assertEqual(
-            next_artifact_id(DEFAULT_ROOT, "py", "note", "input-returns-str"),
-            "PY-NOTE-004-input-returns-str",
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "map_of_content").mkdir()
+            (root / "map_of_content" / "python_map_of_content.md").write_text(
+                "PY-NOTE-001-print-function\n"
+                "PY-NOTE-002-variables\n"
+                "PY-NOTE-003-print-sep-end\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(next_artifact_id(root, "PY", "NOTE"), "PY-NOTE-004")
+            self.assertEqual(
+                next_artifact_id(root, "py", "note", "input-returns-str"),
+                "PY-NOTE-004-input-returns-str",
+            )
 
     def test_next_id_has_no_999_limit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -40,12 +56,87 @@ class RepositoryTests(unittest.TestCase):
             )
             self.assertEqual(next_artifact_id(root, "PY", "NOTE"), "PY-NOTE-1001")
 
+    def test_topic_table_accepts_any_hyphen_separator(self) -> None:
+        text = """## 7. Таблица тем
+
+| topic_key | topic | level | note_id | practice_id | exam_id | status | proposed_date | confirmed_date | evidence |
+|--------------|--------------|--------------|--------------|--------------|--------------|--------------|--------------|--------------|--------------|
+| print-function | print() | L1 | [[PY-NOTE-001-print-function]] | [[PY-DRL-001-print-function-prediction]] | unknown | mastered | 2026-10-29 | 2026-10-30 | evidence |
+"""
+        self.assertEqual(len(parse_topic_rows(text)), 1)
+
+    def test_audit_requires_obsidian_artifact_links(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "map_of_content").mkdir()
+            for name in ("README.md", "CORE.md", "DECISIONS.md", "ROADMAP.md"):
+                (root / name).write_text("# test\n", encoding="utf-8")
+            (root / "map_of_content" / "python_map_of_content.md").write_text(
+                """## 5. Текущий уровень и фокус
+
+current_level: L1
+current_focus: test
+active_source: test
+source_location: test
+current_task: unknown
+next_task: unknown
+active_debt: none_recorded
+
+## 7. Таблица тем
+
+| topic_key | topic | level | note_id | practice_id | exam_id | status | proposed_date | confirmed_date | evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| input | input | L1 | PY-NOTE-004-input | unknown | unknown | in_progress | unknown | unknown | evidence |
+""",
+                encoding="utf-8",
+            )
+            report = audit_repository(root)
+            self.assertFalse(report.ok)
+            self.assertTrue(
+                any(
+                    issue.message.startswith("invalid note_id")
+                    for issue in report.errors
+                )
+            )
+
     def test_cli_next_id(self) -> None:
         output = StringIO()
         with redirect_stdout(output):
             result = main(["--root", str(DEFAULT_ROOT), "next-id", "PY", "DRL"])
         self.assertEqual(result, 0)
         self.assertEqual(output.getvalue().strip(), "PY-DRL-004")
+
+
+class GenerationTests(unittest.TestCase):
+    def _root_with_map(self, directory: str) -> Path:
+        root = Path(directory)
+        (root / "map_of_content").mkdir()
+        (root / "map_of_content" / "python_map_of_content.md").write_text(
+            "PY-NOTE-003-print-sep-end\n",
+            encoding="utf-8",
+        )
+        return root
+
+    def test_new_note_creates_draft_and_advances_sequence(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root_with_map(directory)
+            first = create_note(root, "PY", "input-returns-str", "L1")
+            second = create_note(root, "PY", "int-str-conversion", "L1")
+            self.assertEqual(first.name, "PY-NOTE-004-input-returns-str.md")
+            self.assertEqual(second.name, "PY-NOTE-005-int-str-conversion.md")
+            self.assertIn("status: draft", first.read_text(encoding="utf-8"))
+            self.assertIn(
+                "verification_status: pending", first.read_text(encoding="utf-8")
+            )
+
+    def test_new_note_does_not_overwrite(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root_with_map(directory)
+            path = create_note(root, "PY", "input-returns-str", "L1")
+            path.write_text("student work", encoding="utf-8")
+            with self.assertRaises(FileExistsError):
+                create_note(root, "PY", "input-returns-str", "L1")
+            self.assertEqual(path.read_text(encoding="utf-8"), "student work")
 
 
 class VerificationTests(unittest.TestCase):

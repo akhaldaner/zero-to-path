@@ -6,7 +6,14 @@ import argparse
 from pathlib import Path
 import sys
 
-from .maps import DEFAULT_ROOT, audit_repository, format_audit, format_subject_show, next_artifact_id
+from .generation import create_note
+from .maps import (
+    DEFAULT_ROOT,
+    audit_repository,
+    format_audit,
+    format_subject_show,
+    next_artifact_id,
+)
 from .verification import format_verification, verify_note
 
 
@@ -21,6 +28,11 @@ def build_parser() -> argparse.ArgumentParser:
     next_id.add_argument("subject")
     next_id.add_argument("artifact_type")
     next_id.add_argument("--slug")
+    new_note = subparsers.add_parser("new-note")
+    new_note.add_argument("subject")
+    new_note.add_argument("slug")
+    new_note.add_argument("--level", required=True)
+    new_note.add_argument("--output-dir", type=Path)
     verify = subparsers.add_parser("verify-note")
     verify.add_argument("path", type=Path)
     return parser
@@ -37,13 +49,21 @@ def main(argv: list[str] | None = None) -> int:
             print(format_subject_show(args.root, args.subject))
             return 0
         if args.command == "next-id":
-            print(next_artifact_id(args.root, args.subject, args.artifact_type, args.slug))
+            print(
+                next_artifact_id(args.root, args.subject, args.artifact_type, args.slug)
+            )
+            return 0
+        if args.command == "new-note":
+            path = create_note(
+                args.root, args.subject, args.slug, args.level, args.output_dir
+            )
+            print(f"created: {path}")
             return 0
         if args.command == "verify-note":
             report = verify_note(args.path)
             print(format_verification(report))
             return 0 if report.ok else 1
-    except (FileNotFoundError, ValueError) as exc:
+    except (FileExistsError, FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     raise AssertionError(f"unhandled command: {args.command}")

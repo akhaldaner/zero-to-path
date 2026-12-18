@@ -7,7 +7,6 @@ from datetime import date
 from pathlib import Path
 import re
 
-
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 SUBJECT_MAPS = {
     "python": "python_map_of_content.md",
@@ -20,6 +19,9 @@ REQUIRED_DOCUMENTS = ("README.md", "CORE.md", "DECISIONS.md", "ROADMAP.md")
 REQUIRED_SUBJECTS = ("python",)
 VALID_STATUSES = {"in_progress", "unverified", "mastered"}
 ARTIFACT_TYPES = {"NOTE", "DRL", "UNT", "ADR", "EXM"}
+ARTIFACT_LINK_RE = re.compile(
+    r"\[\[[A-Z]{2,5}-(?:NOTE|DRL|UNT|ADR|EXM)-\d{3,}-[a-z0-9-]+\]\]"
+)
 STATE_KEYS = (
     "current_level",
     "current_focus",
@@ -112,7 +114,8 @@ def parse_topic_rows(text: str) -> list[TopicRow]:
         if not line.startswith("|"):
             continue
         cells = _split_row(line)
-        if cells == list(TOPIC_HEADER) or set(cells) <= {"---", ""}:
+        is_separator = all(re.fullmatch(r"\s*-{3,}\s*", cell) for cell in cells)
+        if cells == list(TOPIC_HEADER) or is_separator:
             continue
         if len(cells) != len(TOPIC_HEADER):
             continue
@@ -139,7 +142,9 @@ def audit_repository(root: Path = DEFAULT_ROOT) -> AuditReport:
     for subject in REQUIRED_SUBJECTS:
         path = root / "map_of_content" / SUBJECT_MAPS[subject]
         if not path.is_file():
-            report.issues.append(Issue("error", str(path), "required subject map is missing"))
+            report.issues.append(
+                Issue("error", str(path), "required subject map is missing")
+            )
 
     for path in sorted((root / "map_of_content").glob("*.md")):
         text = path.read_text(encoding="utf-8")
@@ -147,16 +152,24 @@ def audit_repository(root: Path = DEFAULT_ROOT) -> AuditReport:
         state = parse_current_state(text)
         for key in STATE_KEYS:
             if key not in state:
-                report.issues.append(Issue("error", relative, f"missing state key: {key}"))
+                report.issues.append(
+                    Issue("error", relative, f"missing state key: {key}")
+                )
         for key in ("current_task", "next_task"):
             if state.get(key) == "unknown":
                 report.issues.append(Issue("warning", relative, f"{key} is unknown"))
         for forbidden in ("Dispatcher_state", "MASTER_CONFIG"):
             if forbidden in text:
-                report.issues.append(Issue("error", relative, f"forbidden marker: {forbidden}"))
+                report.issues.append(
+                    Issue("error", relative, f"forbidden marker: {forbidden}")
+                )
         for line_number, line in enumerate(text.splitlines(), start=1):
             if line.startswith("|") and "<br>" in line:
-                report.issues.append(Issue("error", f"{relative}:{line_number}", "HTML break in table row"))
+                report.issues.append(
+                    Issue(
+                        "error", f"{relative}:{line_number}", "HTML break in table row"
+                    )
+                )
 
         rows = parse_topic_rows(text)
         report.topic_count += len(rows)
@@ -169,15 +182,29 @@ def audit_repository(root: Path = DEFAULT_ROOT) -> AuditReport:
                 report.issues.append(Issue("error", location, "duplicate topic_key"))
             seen_keys.add(row.topic_key)
             if row.status not in VALID_STATUSES:
-                report.issues.append(Issue("error", location, f"invalid status: {row.status}"))
+                report.issues.append(
+                    Issue("error", location, f"invalid status: {row.status}")
+                )
+            for field_name in ("note_id", "practice_id", "exam_id"):
+                value = getattr(row, field_name)
+                if value != "unknown" and not ARTIFACT_LINK_RE.fullmatch(value):
+                    report.issues.append(
+                        Issue("error", location, f"invalid {field_name}: {value}")
+                    )
             for field_name in ("proposed_date", "confirmed_date"):
                 if not _valid_date_or_unknown(getattr(row, field_name)):
-                    report.issues.append(Issue("error", location, f"invalid {field_name}"))
+                    report.issues.append(
+                        Issue("error", location, f"invalid {field_name}")
+                    )
             if row.status == "mastered":
                 if row.confirmed_date == "unknown":
-                    report.issues.append(Issue("error", location, "mastered without confirmed_date"))
+                    report.issues.append(
+                        Issue("error", location, "mastered without confirmed_date")
+                    )
                 if row.evidence in {"", "unknown"}:
-                    report.issues.append(Issue("error", location, "mastered without evidence"))
+                    report.issues.append(
+                        Issue("error", location, "mastered without evidence")
+                    )
     return report
 
 
@@ -193,16 +220,22 @@ def format_audit(report: AuditReport) -> str:
     return "\n".join(lines)
 
 
-def next_artifact_id(root: Path, subject: str, artifact_type: str, slug: str | None = None) -> str:
+def next_artifact_id(
+    root: Path, subject: str, artifact_type: str, slug: str | None = None
+) -> str:
     subject = subject.upper()
     artifact_type = artifact_type.upper()
     if artifact_type not in ARTIFACT_TYPES:
         raise ValueError(f"unsupported artifact type: {artifact_type}")
     if slug is not None and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
         raise ValueError("slug must be lowercase kebab-case")
-    pattern = re.compile(rf"\b{re.escape(subject)}-{re.escape(artifact_type)}-(\d{{3,}})-[a-z0-9-]+\b")
+    pattern = re.compile(
+        rf"\b{re.escape(subject)}-{re.escape(artifact_type)}-(\d{{3,}})-[a-z0-9-]+\b"
+    )
     sequences: list[int] = []
-    for path in (root / "map_of_content").glob("*.md"):
+    map_paths = list((root / "map_of_content").glob("*.md"))
+    artifact_paths = list((root / "artifacts").rglob("*.md"))
+    for path in map_paths + artifact_paths:
         for match in pattern.finditer(path.read_text(encoding="utf-8")):
             sequences.append(int(match.group(1)))
     prefix = f"{subject}-{artifact_type}-{max(sequences, default=0) + 1:03d}"
@@ -233,5 +266,7 @@ def format_subject_show(root: Path, subject: str) -> str:
     lines.extend(f"{label}: {state.get(field, 'unknown')}" for label, field in labels)
     lines.append(f"Темы: {len(rows)}; mastered: {mastered}")
     if state.get("current_task") == "unknown":
-        lines.append("Требуется: определить текущую задачу с ментором, не выдумывая ее по источнику.")
+        lines.append(
+            "Требуется: определить текущую задачу с ментором, не выдумывая ее по источнику."
+        )
     return "\n".join(lines)

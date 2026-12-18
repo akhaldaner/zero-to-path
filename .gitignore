@@ -37,6 +37,7 @@ secrets.json
 /data/
 /data_rehearsal*/
 /.local/
+/artifacts/
 /PACT.md
 /SESSION_BUNDLE.local.md
 *.private.md
