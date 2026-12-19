@@ -126,6 +126,40 @@ def parse_topic_rows(text: str) -> list[TopicRow]:
     return rows
 
 
+def duplicate_state_keys(text: str) -> list[str]:
+    body = _section(text, "Текущий уровень и фокус")
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for line in body.splitlines():
+        match = re.match(r"^([a-z_]+):\s*(.*)$", line)
+        if not match:
+            continue
+        key = match.group(1)
+        if key in seen and key not in duplicates:
+            duplicates.append(key)
+        seen.add(key)
+    return duplicates
+
+
+def malformed_topic_table_lines(text: str) -> list[int]:
+    lines = text.splitlines()
+    in_table = False
+    malformed: list[int] = []
+    for line_number, line in enumerate(lines, start=1):
+        if line.startswith("##"):
+            in_table = "Таблица тем" in line
+            continue
+        if not in_table or not line.startswith("|"):
+            continue
+        cells = _split_row(line)
+        is_separator = all(re.fullmatch(r"\s*-{3,}\s*", cell) for cell in cells)
+        if cells == list(TOPIC_HEADER) or is_separator:
+            continue
+        if len(cells) != len(TOPIC_HEADER):
+            malformed.append(line_number)
+    return malformed
+
+
 def _valid_date_or_unknown(value: str) -> bool:
     if value == "unknown":
         return True
@@ -158,6 +192,14 @@ def audit_repository(root: Path = DEFAULT_ROOT) -> AuditReport:
                 report.issues.append(
                     Issue("error", relative, f"missing state key: {key}")
                 )
+        for key in duplicate_state_keys(text):
+            report.issues.append(
+                Issue("error", relative, f"duplicate state key: {key}")
+            )
+        for line_number in malformed_topic_table_lines(text):
+            report.issues.append(
+                Issue("error", f"{relative}:{line_number}", "malformed topic table row")
+            )
         for key in ("current_task", "next_task"):
             if state.get(key) == "unknown":
                 report.issues.append(Issue("warning", relative, f"{key} is unknown"))

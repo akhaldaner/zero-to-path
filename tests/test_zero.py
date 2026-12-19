@@ -107,6 +107,66 @@ active_debt: none_recorded
         self.assertEqual(result, 0)
         self.assertEqual(output.getvalue().strip(), "PY-DRL-004")
 
+    def _audit_root(self, directory: str, map_text: str) -> Path:
+        root = Path(directory)
+        maps = root / "map_of_content"
+        maps.mkdir()
+        for name in ("README.md", "CORE.md", "DECISIONS.md", "ROADMAP.md"):
+            (root / name).write_text("# test\n", encoding="utf-8")
+        (maps / "python_map_of_content.md").write_text(map_text, encoding="utf-8")
+        return root
+
+    def test_audit_rejects_malformed_topic_row(self) -> None:
+        map_text = """## 5. Текущий уровень и фокус
+
+current_level: L1
+current_focus: test
+active_source: test
+source_location: test
+current_task: unknown
+next_task: unknown
+active_debt: none_recorded
+
+## 7. Таблица тем
+
+| topic_key | topic | level | note_id | practice_id | exam_id | status | proposed_date | confirmed_date | evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| broken | row |
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            report = audit_repository(self._audit_root(directory, map_text))
+        self.assertFalse(report.ok)
+        self.assertTrue(
+            any(issue.message == "malformed topic table row" for issue in report.errors)
+        )
+
+    def test_audit_rejects_duplicate_state_key(self) -> None:
+        map_text = """## 5. Текущий уровень и фокус
+
+current_level: L1
+current_focus: test
+active_source: test
+source_location: test
+current_task: first
+current_task: second
+next_task: unknown
+active_debt: none_recorded
+
+## 7. Таблица тем
+
+| topic_key | topic | level | note_id | practice_id | exam_id | status | proposed_date | confirmed_date | evidence |
+|---|---|---|---|---|---|---|---|---|---|
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            report = audit_repository(self._audit_root(directory, map_text))
+        self.assertFalse(report.ok)
+        self.assertTrue(
+            any(
+                issue.message == "duplicate state key: current_task"
+                for issue in report.errors
+            )
+        )
+
 
 class GenerationTests(unittest.TestCase):
     def _root_with_map(self, directory: str) -> Path:
@@ -138,6 +198,97 @@ class GenerationTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 create_note(root, "PY", "input-returns-str", "L1")
             self.assertEqual(path.read_text(encoding="utf-8"), "student work")
+
+
+class WorkflowTests(unittest.TestCase):
+    MAP_TEXT = """## 5. Текущий уровень и фокус
+
+current_level: L1
+current_focus: integration
+active_source: test
+source_location: test
+current_task: unknown
+next_task: unknown
+active_debt: none_recorded
+
+## 7. Таблица тем
+
+| topic_key | topic | level | note_id | practice_id | exam_id | status | proposed_date | confirmed_date | evidence |
+|---|---|---|---|---|---|---|---|---|---|
+"""
+
+    SESSION_TEXT = """subject: PY
+date: 2026-12-22
+duration_min: 30
+artifact_id: PY-NOTE-004-integration-check
+artifact_type: NOTE
+topic_key: integration-check
+result: completed
+evidence: machine_verified; mentor_reviewed
+debt: integration debt
+well: explained mechanism
+difficult: none_recorded
+change: none_recorded
+next_task: run integration recall
+recall_done: false
+"""
+
+    def _workflow_root(self, directory: str) -> Path:
+        root = Path(directory)
+        maps = root / "map_of_content"
+        maps.mkdir()
+        (maps / "python_map_of_content.md").write_text(self.MAP_TEXT, encoding="utf-8")
+        for name in ("README.md", "CORE.md", "DECISIONS.md", "ROADMAP.md"):
+            (root / name).write_text("# test\n", encoding="utf-8")
+        return root
+
+    def test_full_learning_workflow(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._workflow_root(directory)
+            note_path = create_note(root, "PY", "integration-check", "L1")
+            note_path.write_text(
+                """# PY-NOTE-004-integration-check
+
+```python zero:run
+print('workflow ok')
+```
+
+```text zero:stdout
+workflow ok
+```
+""",
+                encoding="utf-8",
+            )
+            verification = verify_note(note_path)
+            self.assertTrue(
+                verification.ok, [result.message for result in verification.results]
+            )
+
+            session_path = Path(directory) / "session.md"
+            session_path.write_text(self.SESSION_TEXT, encoding="utf-8")
+            validation = parse_session_result(session_path.read_text(encoding="utf-8"))
+            self.assertTrue(validation.ok, validation.errors)
+            planned = preview_session(root, session_path)
+            self.assertTrue(planned.ok, planned.report.errors)
+            self.assertIn("+next_task: run integration recall", planned.diff)
+            preview, preview_written = apply_session(root, session_path)
+            self.assertTrue(preview.ok, preview.report.errors)
+            self.assertTrue(preview_written)
+            self.assertIn(
+                "next_task: run integration recall",
+                (root / "map_of_content" / "python_map_of_content.md").read_text(
+                    encoding="utf-8"
+                ),
+            )
+            self.assertIn(
+                "active_debt: integration debt",
+                (root / "map_of_content" / "python_map_of_content.md").read_text(
+                    encoding="utf-8"
+                ),
+            )
+
+            audit = audit_repository(root)
+            self.assertTrue(audit.ok, [issue.message for issue in audit.errors])
 
 
 class VerificationTests(unittest.TestCase):
@@ -277,6 +428,11 @@ recall_done: false
     def test_session_result_rejects_duplicate_key(self) -> None:
         report = parse_session_result(self.VALID_BODY + "subject: CS\n")
         self.assertIn("duplicate key: subject", report.errors)
+
+    def test_session_result_rejects_multiple_yaml_blocks(self) -> None:
+        text = f"```yaml\n{self.VALID_BODY}```\n\n```yaml\n{self.VALID_BODY}```\n"
+        report = parse_session_result(text)
+        self.assertIn("expected exactly one yaml block", report.errors)
 
     def test_cli_validate_session_does_not_write(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
