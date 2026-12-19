@@ -143,6 +143,10 @@ support_sources:
 
 ## 4. Генерация NOTE и DRL
 
+```yaml
+require_executable_examples: true
+```
+
 Общие правила находятся в `CORE.md`. Этот раздел задает обязательный Python-адаптер.
 
 ### 4.1. До генерации

@@ -23,7 +23,11 @@ from .session import (
     preview_session,
     validate_session_file,
 )
-from .verification import format_verification, verify_note
+from .verification import (
+    format_verification,
+    require_examples_from_map,
+    verify_note,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -81,7 +85,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"created: {path}")
             return 0
         if args.command == "verify-note":
-            report = verify_note(args.path)
+            text = args.path.read_text(encoding="utf-8")
+            require_examples = require_examples_from_map(args.root, text)
+            report = verify_note(
+                args.path, require_executable_examples=require_examples
+            )
             print(format_verification(report))
             return 0 if report.ok else 1
         if args.command == "validate-session":

@@ -17,6 +17,10 @@ SUBJECT_MAPS = {
 }
 SUBJECT_CODES = {
     "PY": "python",
+    "MATH": "math",
+    "LIN": "linux",
+    "ENG": "english",
+    "CS": "cs",
 }
 REQUIRED_DOCUMENTS = ("README.md", "CORE.md", "DECISIONS.md", "ROADMAP.md")
 REQUIRED_SUBJECTS = ("python",)
@@ -275,7 +279,7 @@ def next_artifact_id(
     if slug is not None and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
         raise ValueError("slug must be lowercase kebab-case")
     pattern = re.compile(
-        rf"\b{re.escape(subject)}-{re.escape(artifact_type)}-(\d{{3,}})-[a-z0-9-]+\b"
+        rf"\b{re.escape(subject)}-{re.escape(artifact_type)}-(\d{{3,}})(?:-[a-z0-9-]+)?\b"
     )
     sequences: list[int] = []
     map_paths = list((root / "map_of_content").glob("*.md"))

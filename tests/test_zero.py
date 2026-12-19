@@ -11,6 +11,8 @@ from zero.cli import main
 from zero.generation import create_note
 from zero.maps import (
     DEFAULT_ROOT,
+    SUBJECT_CODES,
+    SUBJECT_MAPS,
     audit_repository,
     duplicate_state_keys,
     format_subject_show,
@@ -20,14 +22,18 @@ from zero.maps import (
     replace_state_value,
 )
 from zero.session import apply_session, parse_session_result, preview_session
-from zero.verification import verify_note
+from zero.verification import (
+    format_verification,
+    require_examples_from_map,
+    verify_note,
+)
 
 
 class RepositoryTests(unittest.TestCase):
     def test_current_repository_audit_passes(self) -> None:
         report = audit_repository(DEFAULT_ROOT)
         self.assertTrue(report.ok, [issue.message for issue in report.errors])
-        self.assertEqual(report.topic_count, 3)
+        self.assertEqual(report.topic_count, 15)
 
     def test_show_exposes_current_focus(self) -> None:
         output = format_subject_show(DEFAULT_ROOT, "python")
@@ -810,6 +816,212 @@ recall_done: false
         self.assertEqual(report.values, {"subject": "PY", "date": "2026-12-22"})
         self.assertIn("missing key: duration_min", report.errors)
         self.assertIn("missing key: recall_done", report.errors)
+
+
+class ExecutablePolicyTests(unittest.TestCase):
+    NOTE_WITHOUT_EXAMPLES = """# PY-NOTE-004-policy-check
+
+artifact_id: PY-NOTE-004-policy-check
+artifact_type: NOTE
+topic_key: policy-check
+level: L2
+
+## Модель
+
+Только текст, исполняемых примеров нет.
+"""
+
+    NOTE_WITH_SKIP = """# PY-NOTE-004-policy-check
+
+artifact_id: PY-NOTE-004-policy-check
+
+```python zero:skip reason=student_input
+name = input()
+```
+"""
+
+    NOTE_WITH_RUN = """# PY-NOTE-004-policy-check
+
+artifact_id: PY-NOTE-004-policy-check
+
+```python zero:run
+print('Ada', 'Lovelace')
+```
+
+```text zero:stdout
+Ada Lovelace
+```
+"""
+
+    def _root_with_policy(self, directory: str, policy: str) -> Path:
+        root = Path(directory)
+        maps = root / "map_of_content"
+        maps.mkdir(exist_ok=True)
+        (maps / "python_map_of_content.md").write_text(
+            f"require_executable_examples: {policy}\n", encoding="utf-8"
+        )
+        return root
+
+    def _write_note(self, directory: str, body: str) -> Path:
+        path = Path(directory) / "note.md"
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def test_note_without_examples_fails_when_policy_requires(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = self._write_note(directory, self.NOTE_WITHOUT_EXAMPLES)
+            report = verify_note(path, require_executable_examples=True)
+        self.assertFalse(report.ok)
+        self.assertEqual(report.executed_count, 0)
+        text = format_verification(report)
+        self.assertIn("verify-note: FAIL", text)
+        self.assertIn("policy", text)
+        self.assertIn("map requires at least one executed example", text)
+
+    def test_note_without_examples_passes_when_policy_disabled(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = self._write_note(directory, self.NOTE_WITHOUT_EXAMPLES)
+            report = verify_note(path, require_executable_examples=False)
+        self.assertTrue(report.ok, [result.message for result in report.results])
+        self.assertEqual(report.executed_count, 0)
+
+    def test_skip_only_note_fails_when_policy_requires(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = self._write_note(directory, self.NOTE_WITH_SKIP)
+            report = verify_note(path, require_executable_examples=True)
+        self.assertEqual(len(report.skipped), 1)
+        self.assertEqual(report.executed_count, 0)
+        self.assertFalse(report.ok)
+        self.assertIn("policy", format_verification(report))
+
+    def test_run_example_passes_when_policy_requires(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = self._write_note(directory, self.NOTE_WITH_RUN)
+            report = verify_note(path, require_executable_examples=True)
+        self.assertTrue(report.ok, [result.message for result in report.results])
+        self.assertEqual(report.executed_count, 1)
+
+    def test_require_examples_from_map_reads_true_and_false(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root_with_policy(directory, "true")
+            self.assertTrue(require_examples_from_map(root, self.NOTE_WITHOUT_EXAMPLES))
+            root = self._root_with_policy(directory, "false")
+            self.assertFalse(
+                require_examples_from_map(root, self.NOTE_WITHOUT_EXAMPLES)
+            )
+
+    def test_require_examples_from_map_rejects_missing_key(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "map_of_content").mkdir()
+            (root / "map_of_content" / "python_map_of_content.md").write_text(
+                "current_level: L2\n", encoding="utf-8"
+            )
+            with self.assertRaises(ValueError):
+                require_examples_from_map(root, self.NOTE_WITHOUT_EXAMPLES)
+
+    def test_require_examples_from_map_rejects_duplicate_key(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "map_of_content").mkdir()
+            (root / "map_of_content" / "python_map_of_content.md").write_text(
+                "require_executable_examples: true\n"
+                "require_executable_examples: false\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                require_examples_from_map(root, self.NOTE_WITHOUT_EXAMPLES)
+
+    def test_require_examples_from_map_rejects_unknown_subject_code(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root_with_policy(directory, "true")
+            with self.assertRaises(ValueError):
+                require_examples_from_map(root, "artifact_id: ZZ-NOTE-001-x\n")
+
+    def test_require_examples_from_map_rejects_missing_map(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(ValueError):
+                require_examples_from_map(root, self.NOTE_WITHOUT_EXAMPLES)
+
+    def test_require_examples_from_map_rejects_note_without_artifact_id(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root_with_policy(directory, "true")
+            with self.assertRaises(ValueError):
+                require_examples_from_map(root, "# note\n\nтекст без artifact_id\n")
+
+    def test_cli_verify_note_returns_one_when_policy_requires_examples(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root_with_policy(directory, "true")
+            note_path = self._write_note(directory, self.NOTE_WITHOUT_EXAMPLES)
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(["--root", str(root), "verify-note", str(note_path)])
+            self.assertEqual(result, 1)
+            self.assertIn("verify-note: FAIL", output.getvalue())
+            self.assertIn("policy", output.getvalue())
+
+    def test_cli_verify_note_returns_zero_when_policy_allows_no_examples(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root_with_policy(directory, "false")
+            note_path = self._write_note(directory, self.NOTE_WITHOUT_EXAMPLES)
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(["--root", str(root), "verify-note", str(note_path)])
+            self.assertEqual(result, 0)
+            self.assertIn("verify-note: PASS", output.getvalue())
+
+
+class SubjectCodesAndIdTests(unittest.TestCase):
+    def _root_with_text(self, directory: str, text: str) -> Path:
+        root = Path(directory)
+        (root / "map_of_content").mkdir()
+        (root / "map_of_content" / "python_map_of_content.md").write_text(
+            text, encoding="utf-8"
+        )
+        return root
+
+    def test_subject_codes_cover_five_subjects(self) -> None:
+        self.assertEqual(
+            SUBJECT_CODES,
+            {
+                "PY": "python",
+                "MATH": "math",
+                "LIN": "linux",
+                "ENG": "english",
+                "CS": "cs",
+            },
+        )
+
+    def test_next_id_sees_short_ids_without_slug(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root_with_text(directory, "CS-NOTE-001\nCS-NOTE-002\n")
+            self.assertEqual(next_artifact_id(root, "CS", "NOTE"), "CS-NOTE-003")
+
+    def test_next_id_mixes_short_and_full_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root_with_text(
+                directory, "CS-NOTE-001\nCS-NOTE-004-some-slug\n"
+            )
+            self.assertEqual(next_artifact_id(root, "CS", "NOTE"), "CS-NOTE-005")
+
+    def test_next_id_keeps_behavior_for_full_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root_with_text(directory, "PY-NOTE-001-a\nPY-NOTE-002-b\n")
+            self.assertEqual(next_artifact_id(root, "PY", "NOTE"), "PY-NOTE-003")
+
+    def test_require_examples_resolves_every_subject_code(self) -> None:
+        # В каждой карте стоит false: проверяется только разрешение кода в карту.
+        for code, subject_name in SUBJECT_CODES.items():
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                maps = root / "map_of_content"
+                maps.mkdir()
+                (maps / SUBJECT_MAPS[subject_name]).write_text(
+                    "require_executable_examples: false\n", encoding="utf-8"
+                )
+                note_text = f"artifact_id: {code}-NOTE-001-x\n"
+                self.assertFalse(require_examples_from_map(root, note_text), code)
 
 
 if __name__ == "__main__":
