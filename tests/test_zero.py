@@ -15,7 +15,7 @@ from zero.maps import (
     next_artifact_id,
     parse_topic_rows,
 )
-from zero.session import parse_session_result
+from zero.session import parse_session_result, preview_session
 from zero.verification import verify_note
 
 
@@ -288,6 +288,95 @@ recall_done: false
             self.assertEqual(result, 0)
             self.assertIn("session_result: PASS", output.getvalue())
             self.assertIn("write_performed: false", output.getvalue())
+
+    def _preview_root(self, directory: str) -> tuple[Path, Path]:
+        root = Path(directory)
+        maps = root / "map_of_content"
+        maps.mkdir()
+        map_path = maps / "python_map_of_content.md"
+        map_path.write_text(
+            "current_level: L2\n"
+            "current_focus: test\n"
+            "current_task: unknown\n"
+            "next_task: unknown\n"
+            "active_debt: none_recorded\n",
+            encoding="utf-8",
+        )
+        return root, map_path
+
+    def _write_preview_session(self, directory: str, next_task: str, debt: str) -> Path:
+        body = self.VALID_BODY.replace(
+            "next_task: independent transfer", f"next_task: {next_task}"
+        )
+        body = body.replace("debt: none_recorded", f"debt: {debt}")
+        path = Path(directory) / "session.md"
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def test_preview_session_shows_safe_state_diff_without_write(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            original = map_path.read_text(encoding="utf-8")
+            preview = preview_session(root, session_path)
+            self.assertTrue(preview.ok, preview.report.errors)
+            self.assertEqual(len(preview.changes), 2)
+            self.assertIn("-next_task: unknown", preview.diff)
+            self.assertIn("+next_task: independent transfer", preview.diff)
+            self.assertIn("-active_debt: none_recorded", preview.diff)
+            self.assertIn("+active_debt: practice debt", preview.diff)
+            self.assertEqual(map_path.read_text(encoding="utf-8"), original)
+
+    def test_preview_session_allows_noop_without_diff(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "unknown", "none_recorded"
+            )
+            original = map_path.read_text(encoding="utf-8")
+            preview = preview_session(root, session_path)
+            self.assertTrue(preview.ok, preview.report.errors)
+            self.assertEqual(preview.changes, [])
+            self.assertEqual(preview.diff, "")
+            self.assertEqual(map_path.read_text(encoding="utf-8"), original)
+
+    def test_preview_session_rejects_invalid_result_without_diff(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            session_path.write_text(
+                session_path.read_text(encoding="utf-8").replace(
+                    "date: 2026-12-22", "date: 22.12.2026"
+                ),
+                encoding="utf-8",
+            )
+            original = map_path.read_text(encoding="utf-8")
+            preview = preview_session(root, session_path)
+            self.assertFalse(preview.ok)
+            self.assertEqual(preview.changes, [])
+            self.assertEqual(preview.diff, "")
+            self.assertEqual(map_path.read_text(encoding="utf-8"), original)
+
+    def test_cli_preview_session_prints_diff_and_write_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, _ = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(
+                    ["--root", str(root), "preview-session", str(session_path)]
+                )
+            self.assertEqual(result, 0)
+            self.assertIn("session_preview: PASS", output.getvalue())
+            self.assertIn("changes: 2", output.getvalue())
+            self.assertIn("write_performed: false", output.getvalue())
+            self.assertIn("+next_task: independent transfer", output.getvalue())
 
 
 if __name__ == "__main__":

@@ -15,6 +15,9 @@ SUBJECT_MAPS = {
     "english": "english_map_of_content.md",
     "cs": "cs_map_of_content.md",
 }
+SUBJECT_CODES = {
+    "PY": "python",
+}
 REQUIRED_DOCUMENTS = ("README.md", "CORE.md", "DECISIONS.md", "ROADMAP.md")
 REQUIRED_SUBJECTS = ("python",)
 VALID_STATUSES = {"in_progress", "unverified", "mastered"}
@@ -240,6 +243,16 @@ def next_artifact_id(
             sequences.append(int(match.group(1)))
     prefix = f"{subject}-{artifact_type}-{max(sequences, default=0) + 1:03d}"
     return f"{prefix}-{slug}" if slug else prefix
+
+
+def replace_state_value(text: str, key: str, value: str) -> str:
+    pattern = re.compile(rf"^({re.escape(key)}):[^\n]*$", re.MULTILINE)
+    updated, count = pattern.subn(
+        lambda match: f"{match.group(1)}: {value}", text, count=1
+    )
+    if count != 1:
+        raise ValueError(f"cannot update state key: {key}")
+    return updated
 
 
 def format_subject_show(root: Path, subject: str) -> str:

@@ -84,6 +84,12 @@ python3 -m zero verify-note /absolute/path/to/note.md
 python3 -m zero validate-session /absolute/path/to/session.md
 ```
 
+Просмотр безопасного diff для SESSION_RESULT:
+
+```bash
+python3 -m zero preview-session /absolute/path/to/session.md
+```
+
 Тесты:
 
 ```bash

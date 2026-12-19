@@ -14,7 +14,12 @@ from .maps import (
     format_subject_show,
     next_artifact_id,
 )
-from .session import format_session_report, validate_session_file
+from .session import (
+    format_session_preview,
+    format_session_report,
+    preview_session,
+    validate_session_file,
+)
 from .verification import format_verification, verify_note
 
 
@@ -38,6 +43,8 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("path", type=Path)
     validate_session = subparsers.add_parser("validate-session")
     validate_session.add_argument("path", type=Path)
+    preview = subparsers.add_parser("preview-session")
+    preview.add_argument("path", type=Path)
     return parser
 
 
@@ -70,6 +77,10 @@ def main(argv: list[str] | None = None) -> int:
             report = validate_session_file(args.path)
             print(format_session_report(report))
             return 0 if report.ok else 1
+        if args.command == "preview-session":
+            preview = preview_session(args.root, args.path)
+            print(format_session_preview(preview))
+            return 0 if preview.ok else 1
     except (FileExistsError, FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

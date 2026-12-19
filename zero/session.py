@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
+import difflib
 from pathlib import Path
 import re
+
+from .maps import SUBJECT_CODES, SUBJECT_MAPS, replace_state_value
 
 REQUIRED_KEYS = (
     "subject",
@@ -35,6 +38,17 @@ class SessionReport:
     @property
     def ok(self) -> bool:
         return not self.errors
+
+
+@dataclass
+class SessionPreview:
+    report: SessionReport
+    changes: list[str] = field(default_factory=list)
+    diff: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return self.report.ok
 
 
 def _extract_body(text: str, report: SessionReport) -> str:
@@ -122,4 +136,66 @@ def format_session_report(report: SessionReport) -> str:
         lines.append(f"subject: {report.values['subject']}")
         lines.append(f"date: {report.values['date']}")
         lines.append("write_performed: false")
+    return "\n".join(lines)
+
+
+def preview_session(root: Path, session_path: Path) -> SessionPreview:
+    report = validate_session_file(session_path)
+    preview = SessionPreview(report=report)
+    if not report.ok:
+        return preview
+
+    subject_key = SUBJECT_CODES.get(report.values["subject"])
+    if subject_key is None:
+        report.errors.append(f"unsupported subject map: {report.values['subject']}")
+        return preview
+    map_path = root / "map_of_content" / SUBJECT_MAPS[subject_key]
+    try:
+        original = map_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        report.errors.append(f"subject map is missing: {map_path}")
+        return preview
+
+    updated = original
+    proposed = {
+        "next_task": report.values["next_task"],
+        "active_debt": report.values["debt"],
+    }
+    for key, value in proposed.items():
+        current = re.search(
+            rf"^{re.escape(key)}:[ \t]*(.*?)[ \t]*$", updated, re.MULTILINE
+        )
+        if current is None:
+            report.errors.append(f"missing state key in map: {key}")
+            return preview
+        old_value = current.group(1)
+        if old_value != value:
+            updated = replace_state_value(updated, key, value)
+            preview.changes.append(f"{key}: {old_value} -> {value}")
+
+    if updated != original:
+        preview.diff = "".join(
+            difflib.unified_diff(
+                original.splitlines(keepends=True),
+                updated.splitlines(keepends=True),
+                fromfile=str(map_path),
+                tofile=str(map_path),
+            )
+        )
+    return preview
+
+
+def format_session_preview(preview: SessionPreview) -> str:
+    lines = [
+        f"session_preview: {'PASS' if preview.ok else 'FAIL'}",
+        f"errors: {len(preview.report.errors)}",
+    ]
+    lines.extend(f"error: {error}" for error in preview.report.errors)
+    if preview.ok:
+        lines.append(f"changes: {len(preview.changes)}")
+        lines.extend(f"change: {change}" for change in preview.changes)
+        lines.append("write_performed: false")
+        if preview.diff:
+            lines.append("")
+            lines.append(preview.diff.rstrip("\n"))
     return "\n".join(lines)
