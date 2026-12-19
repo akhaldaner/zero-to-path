@@ -34,6 +34,7 @@ zero-to-path/
 ├── zero/
 │   ├── __init__.py
 │   ├── __main__.py
+│   ├── bundles.py
 │   ├── cli.py
 │   ├── generation.py
 │   ├── maps.py
@@ -94,6 +95,12 @@ python3 -m zero preview-session /absolute/path/to/session.md
 
 ```bash
 python3 -m zero apply-session /absolute/path/to/session.md --write
+```
+
+Создание локального mentor bundle:
+
+```bash
+python3 -m zero bundle mentor python
 ```
 
 Тесты:

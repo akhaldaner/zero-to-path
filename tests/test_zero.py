@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from zero.bundles import create_mentor_bundle
 from zero.cli import main
 from zero.generation import create_note
 from zero.maps import (
@@ -289,6 +290,73 @@ workflow ok
 
             audit = audit_repository(root)
             self.assertTrue(audit.ok, [issue.message for issue in audit.errors])
+
+
+class BundleTests(unittest.TestCase):
+    MAP_TEXT = """## 5. Текущий уровень и фокус
+
+current_level: L1
+current_focus: bundle
+active_source: test
+source_location: test
+current_task: unknown
+next_task: unknown
+active_debt: none_recorded
+
+## 7. Таблица тем
+
+| topic_key | topic | level | note_id | practice_id | exam_id | status | proposed_date | confirmed_date | evidence |
+|---|---|---|---|---|---|---|---|---|---|
+"""
+
+    def _bundle_root(self, directory: str) -> Path:
+        root = Path(directory)
+        maps = root / "map_of_content"
+        maps.mkdir()
+        (maps / "python_map_of_content.md").write_text(self.MAP_TEXT, encoding="utf-8")
+        for name in ("README.md", "CORE.md", "DECISIONS.md", "ROADMAP.md"):
+            (root / name).write_text("# test\n", encoding="utf-8")
+        return root
+
+    def test_mentor_bundle_contains_core_and_subject_map(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._bundle_root(directory)
+            path = create_mentor_bundle(root, "python")
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("# MENTOR_BUNDLE", text)
+            self.assertIn("bundle_type: mentor", text)
+            self.assertIn("subject: python", text)
+            self.assertIn("# CORE.md", text)
+            self.assertIn("# python_map_of_content.md", text)
+            self.assertIn("current_focus: bundle", text)
+            self.assertIn(
+                "repository: https://github.com/akhaldaners/zero-to-path", text
+            )
+            self.assertIn("Ты получаешь MENTOR_BUNDLE", text)
+
+    def test_mentor_bundle_refuses_to_overwrite(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._bundle_root(directory)
+            create_mentor_bundle(root, "python")
+            with self.assertRaises(FileExistsError):
+                create_mentor_bundle(root, "python")
+
+    def test_mentor_bundle_rejects_unknown_subject(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._bundle_root(directory)
+            with self.assertRaises(ValueError):
+                create_mentor_bundle(root, "chemistry")
+
+    def test_cli_bundle_mentor_creates_local_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._bundle_root(directory)
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(["--root", str(root), "bundle", "mentor", "python"])
+            self.assertEqual(result, 0)
+            expected = root / ".local" / "mentor-python.md"
+            self.assertTrue(expected.is_file())
+            self.assertIn(f"created: {expected}", output.getvalue())
 
 
 class VerificationTests(unittest.TestCase):

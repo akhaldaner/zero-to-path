@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 import sys
 
+from .bundles import create_mentor_bundle
 from .generation import create_note
 from .maps import (
     DEFAULT_ROOT,
@@ -50,6 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
     apply = subparsers.add_parser("apply-session")
     apply.add_argument("path", type=Path)
     apply.add_argument("--write", action="store_true")
+    bundle = subparsers.add_parser("bundle")
+    bundle_subparsers = bundle.add_subparsers(dest="bundle_command", required=True)
+    mentor_bundle = bundle_subparsers.add_parser("mentor")
+    mentor_bundle.add_argument("subject")
+    mentor_bundle.add_argument("--output-dir", type=Path)
     return parser
 
 
@@ -94,6 +100,10 @@ def main(argv: list[str] | None = None) -> int:
             preview, write_performed = apply_session(args.root, args.path)
             print(format_session_apply(preview, True, write_performed))
             return 0 if preview.ok else 1
+        if args.command == "bundle" and args.bundle_command == "mentor":
+            path = create_mentor_bundle(args.root, args.subject, args.output_dir)
+            print(f"created: {path}")
+            return 0
     except (FileExistsError, FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
