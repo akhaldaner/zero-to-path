@@ -12,9 +12,12 @@ from zero.generation import create_note
 from zero.maps import (
     DEFAULT_ROOT,
     audit_repository,
+    duplicate_state_keys,
     format_subject_show,
+    malformed_topic_table_lines,
     next_artifact_id,
     parse_topic_rows,
+    replace_state_value,
 )
 from zero.session import apply_session, parse_session_result, preview_session
 from zero.verification import verify_note
@@ -691,6 +694,122 @@ recall_done: false
             self.assertIn("session_apply: FAIL", output.getvalue())
             self.assertIn("write_performed: false", output.getvalue())
             self.assertEqual(map_path.read_text(encoding="utf-8"), original)
+
+
+class EdgeCaseTests(unittest.TestCase):
+    STATE_SECTION = """## 5. Текущий уровень и фокус
+
+current_task: first
+current_task: second
+current_task: third
+next_task: unknown
+"""
+
+    TABLE_HEADER = "| topic_key | topic | level | note_id | practice_id | exam_id | status | proposed_date | confirmed_date | evidence |"
+    TABLE_SEPARATOR = "|---|---|---|---|---|---|---|---|---|---|"
+    TOPIC_ROW = "| print-function | print() | L1 | [[PY-NOTE-001-print-function]] | [[PY-DRL-001-print-function-prediction]] | unknown | mastered | 2026-10-29 | 2026-10-30 | evidence |"
+    TABLE_TEXT = (
+        "## 7. Таблица тем\n\n"
+        + TABLE_HEADER
+        + "\n"
+        + TABLE_SEPARATOR
+        + "\n"
+        + TOPIC_ROW
+        + "\n"
+    )
+
+    SESSION_BODY = """subject: PY
+date: 2026-12-22
+duration_min: 30
+artifact_id: PY-DRL-004-nested-conditions
+topic_key: nested-conditions
+result: completed
+evidence: machine_verified
+debt: none_recorded
+next_task: independent transfer
+recall_done: false
+"""
+
+    def test_replace_state_value_updates_existing_key(self) -> None:
+        text = "current_task: unknown\nnext_task: unknown\n"
+        updated = replace_state_value(text, "current_task", "run recall")
+        self.assertEqual(updated, "current_task: run recall\nnext_task: unknown\n")
+
+    def test_replace_state_value_raises_when_key_is_missing(self) -> None:
+        with self.assertRaises(ValueError) as caught:
+            replace_state_value("current_level: L2\n", "current_task", "run recall")
+        self.assertEqual(str(caught.exception), "cannot update state key: current_task")
+
+    def test_replace_state_value_ignores_key_inside_other_words(self) -> None:
+        # Ключ ищется только в начале строки: my_next_task не считается ключом next_task.
+        text = "my_next_task: keep\nnext_task: unknown\n"
+        updated = replace_state_value(text, "next_task", "run recall")
+        self.assertEqual(updated, "my_next_task: keep\nnext_task: run recall\n")
+        with self.assertRaises(ValueError):
+            replace_state_value("my_current_task: keep\n", "current_task", "run recall")
+
+    def test_replace_state_value_updates_only_first_occurrence(self) -> None:
+        # Дубликат ключа остается нетронутым: заменяется только первое совпадение.
+        text = "current_task: first\ncurrent_task: second\n"
+        updated = replace_state_value(text, "current_task", "new")
+        self.assertEqual(updated, "current_task: new\ncurrent_task: second\n")
+
+    def test_replace_state_value_ignores_indented_key(self) -> None:
+        # Отступ перед ключом ломает совпадение: строка не начинается с ключа.
+        with self.assertRaises(ValueError):
+            replace_state_value("  current_task: unknown\n", "current_task", "new")
+
+    def test_duplicate_state_keys_empty_and_plain_text(self) -> None:
+        self.assertEqual(duplicate_state_keys(""), [])
+        self.assertEqual(duplicate_state_keys("просто текст без ключей\n"), [])
+
+    def test_duplicate_state_keys_reports_key_once(self) -> None:
+        self.assertEqual(duplicate_state_keys(self.STATE_SECTION), ["current_task"])
+
+    def test_duplicate_state_keys_requires_section_heading(self) -> None:
+        # Без заголовка раздела ключи не просматриваются, дубликат не находится.
+        text = self.STATE_SECTION.replace("## 5. Текущий уровень и фокус\n\n", "")
+        self.assertEqual(duplicate_state_keys(text), [])
+
+    def test_malformed_topic_table_lines_accepts_correct_table(self) -> None:
+        self.assertEqual(malformed_topic_table_lines(self.TABLE_TEXT), [])
+
+    def test_malformed_topic_table_lines_reports_truncated_row(self) -> None:
+        # Нумерация строк сквозная по всему тексту, обрезок стоит на строке 5.
+        text = self.TABLE_TEXT.replace(self.TOPIC_ROW, "| broken |")
+        self.assertEqual(malformed_topic_table_lines(text), [5])
+
+    def test_malformed_topic_table_lines_requires_section_heading(self) -> None:
+        # Без заголовка "Таблица тем" обрезок строки не попадает в отчет.
+        text = self.TABLE_TEXT.replace("## 7. Таблица тем\n\n", "").replace(
+            self.TOPIC_ROW, "| broken |"
+        )
+        self.assertEqual(malformed_topic_table_lines(text), [])
+
+    def test_parse_session_result_without_yaml_block_has_empty_values(self) -> None:
+        # Без yaml-блока разбирается весь текст; проза не дает ни одного ключа.
+        report = parse_session_result("# Заголовок\n\nОбычный текст без ключей.\n")
+        self.assertEqual(report.values, {})
+        self.assertFalse(report.ok)
+        self.assertIn("invalid line: # Заголовок", report.errors)
+        self.assertIn("missing key: subject", report.errors)
+        self.assertEqual(parse_session_result("").values, {})
+
+    def test_parse_session_result_accepts_body_without_yaml_fence(self) -> None:
+        # Обрамление yaml не обязательно: тело без него дает тот же разбор.
+        plain = parse_session_result(self.SESSION_BODY)
+        fenced = parse_session_result("```yaml\n" + self.SESSION_BODY + "```\n")
+        self.assertTrue(plain.ok, plain.errors)
+        self.assertTrue(fenced.ok, fenced.errors)
+        self.assertEqual(plain.values, fenced.values)
+
+    def test_parse_session_result_rejects_incomplete_yaml_block(self) -> None:
+        text = "```yaml\nsubject: PY\ndate: 2026-12-22\n```\n"
+        report = parse_session_result(text)
+        self.assertFalse(report.ok)
+        self.assertEqual(report.values, {"subject": "PY", "date": "2026-12-22"})
+        self.assertIn("missing key: duration_min", report.errors)
+        self.assertIn("missing key: recall_done", report.errors)
 
 
 if __name__ == "__main__":
