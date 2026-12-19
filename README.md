@@ -90,6 +90,12 @@ python3 -m zero validate-session /absolute/path/to/session.md
 python3 -m zero preview-session /absolute/path/to/session.md
 ```
 
+Запись SESSION_RESULT после явного подтверждения:
+
+```bash
+python3 -m zero apply-session /absolute/path/to/session.md --write
+```
+
 Тесты:
 
 ```bash

@@ -15,6 +15,8 @@ from .maps import (
     next_artifact_id,
 )
 from .session import (
+    apply_session,
+    format_session_apply,
     format_session_preview,
     format_session_report,
     preview_session,
@@ -45,6 +47,9 @@ def build_parser() -> argparse.ArgumentParser:
     validate_session.add_argument("path", type=Path)
     preview = subparsers.add_parser("preview-session")
     preview.add_argument("path", type=Path)
+    apply = subparsers.add_parser("apply-session")
+    apply.add_argument("path", type=Path)
+    apply.add_argument("--write", action="store_true")
     return parser
 
 
@@ -80,6 +85,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "preview-session":
             preview = preview_session(args.root, args.path)
             print(format_session_preview(preview))
+            return 0 if preview.ok else 1
+        if args.command == "apply-session":
+            if not args.write:
+                preview = preview_session(args.root, args.path)
+                print(format_session_apply(preview, False, False))
+                return 1 if not preview.ok else 2
+            preview, write_performed = apply_session(args.root, args.path)
+            print(format_session_apply(preview, True, write_performed))
             return 0 if preview.ok else 1
     except (FileExistsError, FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

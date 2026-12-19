@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 import difflib
+import os
 from pathlib import Path
 import re
 
@@ -45,6 +46,8 @@ class SessionPreview:
     report: SessionReport
     changes: list[str] = field(default_factory=list)
     diff: str = ""
+    updated_text: str = ""
+    map_path: Path | None = None
 
     @property
     def ok(self) -> bool:
@@ -150,6 +153,7 @@ def preview_session(root: Path, session_path: Path) -> SessionPreview:
         report.errors.append(f"unsupported subject map: {report.values['subject']}")
         return preview
     map_path = root / "map_of_content" / SUBJECT_MAPS[subject_key]
+    preview.map_path = map_path
     try:
         original = map_path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -157,6 +161,7 @@ def preview_session(root: Path, session_path: Path) -> SessionPreview:
         return preview
 
     updated = original
+    preview.updated_text = original
     proposed = {
         "next_task": report.values["next_task"],
         "active_debt": report.values["debt"],
@@ -173,6 +178,7 @@ def preview_session(root: Path, session_path: Path) -> SessionPreview:
             updated = replace_state_value(updated, key, value)
             preview.changes.append(f"{key}: {old_value} -> {value}")
 
+    preview.updated_text = updated
     if updated != original:
         preview.diff = "".join(
             difflib.unified_diff(
@@ -198,4 +204,44 @@ def format_session_preview(preview: SessionPreview) -> str:
         if preview.diff:
             lines.append("")
             lines.append(preview.diff.rstrip("\n"))
+    return "\n".join(lines)
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def apply_session(root: Path, session_path: Path) -> tuple[SessionPreview, bool]:
+    preview = preview_session(root, session_path)
+    if not preview.ok or preview.map_path is None or not preview.changes:
+        return preview, False
+    _write_text_atomic(preview.map_path, preview.updated_text)
+    return preview, True
+
+
+def format_session_apply(
+    preview: SessionPreview, write_requested: bool, write_performed: bool
+) -> str:
+    if not preview.ok:
+        status = "FAIL"
+    elif not write_requested:
+        status = "PREVIEW"
+    else:
+        status = "PASS"
+    lines = [
+        f"session_apply: {status}",
+        f"errors: {len(preview.report.errors)}",
+    ]
+    lines.extend(f"error: {error}" for error in preview.report.errors)
+    if preview.ok:
+        lines.append(f"changes: {len(preview.changes)}")
+        lines.extend(f"change: {change}" for change in preview.changes)
+        if not write_requested:
+            lines.append("confirmation_required: true")
+    lines.append(f"write_performed: {'true' if write_performed else 'false'}")
+    if preview.ok and not write_requested and preview.diff:
+        lines.append("")
+        lines.append(preview.diff.rstrip("\n"))
     return "\n".join(lines)

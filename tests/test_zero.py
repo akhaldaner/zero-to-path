@@ -15,7 +15,7 @@ from zero.maps import (
     next_artifact_id,
     parse_topic_rows,
 )
-from zero.session import parse_session_result, preview_session
+from zero.session import apply_session, parse_session_result, preview_session
 from zero.verification import verify_note
 
 
@@ -377,6 +377,96 @@ recall_done: false
             self.assertIn("changes: 2", output.getvalue())
             self.assertIn("write_performed: false", output.getvalue())
             self.assertIn("+next_task: independent transfer", output.getvalue())
+
+    def test_apply_session_function_writes_safe_state(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            original = map_path.read_text(encoding="utf-8")
+            preview, write_performed = apply_session(root, session_path)
+            self.assertTrue(preview.ok, preview.report.errors)
+            self.assertTrue(write_performed)
+            updated = map_path.read_text(encoding="utf-8")
+            self.assertIn("next_task: independent transfer", updated)
+            self.assertIn("active_debt: practice debt", updated)
+            self.assertIn("current_task: unknown", updated)
+            self.assertNotEqual(updated, original)
+
+    def test_apply_session_without_write_requires_confirmation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            original = map_path.read_text(encoding="utf-8")
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(["--root", str(root), "apply-session", str(session_path)])
+            self.assertEqual(result, 2)
+            self.assertIn("session_apply: PREVIEW", output.getvalue())
+            self.assertIn("confirmation_required: true", output.getvalue())
+            self.assertIn("write_performed: false", output.getvalue())
+            self.assertEqual(map_path.read_text(encoding="utf-8"), original)
+
+    def test_cli_apply_session_with_write_updates_map(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(
+                    ["--root", str(root), "apply-session", str(session_path), "--write"]
+                )
+            self.assertEqual(result, 0)
+            self.assertIn("session_apply: PASS", output.getvalue())
+            self.assertIn("write_performed: true", output.getvalue())
+            updated = map_path.read_text(encoding="utf-8")
+            self.assertIn("next_task: independent transfer", updated)
+            self.assertIn("active_debt: practice debt", updated)
+
+    def test_cli_apply_session_with_write_allows_noop(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "unknown", "none_recorded"
+            )
+            original = map_path.read_text(encoding="utf-8")
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(
+                    ["--root", str(root), "apply-session", str(session_path), "--write"]
+                )
+            self.assertEqual(result, 0)
+            self.assertIn("changes: 0", output.getvalue())
+            self.assertIn("write_performed: false", output.getvalue())
+            self.assertEqual(map_path.read_text(encoding="utf-8"), original)
+
+    def test_apply_session_rejects_invalid_result_before_write(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            session_path.write_text(
+                session_path.read_text(encoding="utf-8").replace(
+                    "date: 2026-12-22", "date: 22.12.2026"
+                ),
+                encoding="utf-8",
+            )
+            original = map_path.read_text(encoding="utf-8")
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(
+                    ["--root", str(root), "apply-session", str(session_path), "--write"]
+                )
+            self.assertEqual(result, 1)
+            self.assertIn("session_apply: FAIL", output.getvalue())
+            self.assertIn("write_performed: false", output.getvalue())
+            self.assertEqual(map_path.read_text(encoding="utf-8"), original)
 
 
 if __name__ == "__main__":
