@@ -14,6 +14,7 @@ from .maps import (
     format_subject_show,
     next_artifact_id,
 )
+from .session import format_session_report, validate_session_file
 from .verification import format_verification, verify_note
 
 
@@ -35,6 +36,8 @@ def build_parser() -> argparse.ArgumentParser:
     new_note.add_argument("--output-dir", type=Path)
     verify = subparsers.add_parser("verify-note")
     verify.add_argument("path", type=Path)
+    validate_session = subparsers.add_parser("validate-session")
+    validate_session.add_argument("path", type=Path)
     return parser
 
 
@@ -62,6 +65,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "verify-note":
             report = verify_note(args.path)
             print(format_verification(report))
+            return 0 if report.ok else 1
+        if args.command == "validate-session":
+            report = validate_session_file(args.path)
+            print(format_session_report(report))
             return 0 if report.ok else 1
     except (FileExistsError, FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

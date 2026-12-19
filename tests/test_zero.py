@@ -15,6 +15,7 @@ from zero.maps import (
     next_artifact_id,
     parse_topic_rows,
 )
+from zero.session import parse_session_result
 from zero.verification import verify_note
 
 
@@ -233,6 +234,60 @@ name = input()
         self.assertTrue(valid_report.ok)
         self.assertEqual(len(valid_report.skipped), 1)
         self.assertFalse(invalid_report.ok)
+
+
+class SessionTests(unittest.TestCase):
+    VALID_BODY = """subject: PY
+date: 2026-12-22
+duration_min: 30
+artifact_id: PY-DRL-004-nested-conditions
+artifact_type: DRL
+topic_key: nested-conditions
+result: completed
+evidence: machine_verified; mentor_reviewed
+debt: none_recorded
+well: explained mechanism
+difficult: none_recorded
+change: none_recorded
+next_task: independent transfer
+recall_done: false
+"""
+
+    def test_valid_session_result_passes(self) -> None:
+        report = parse_session_result(self.VALID_BODY)
+        self.assertTrue(report.ok, report.errors)
+        self.assertEqual(report.values["subject"], "PY")
+        self.assertEqual(report.values["artifact_type"], "DRL")
+
+    def test_session_result_rejects_missing_and_unknown_keys(self) -> None:
+        missing = parse_session_result(
+            self.VALID_BODY.replace("date: 2026-12-22\n", "")
+        )
+        unknown = parse_session_result(self.VALID_BODY + "unexpected_key: value\n")
+        self.assertIn("missing key: date", missing.errors)
+        self.assertIn("unknown key: unexpected_key", unknown.errors)
+
+    def test_session_result_rejects_invalid_values(self) -> None:
+        body = self.VALID_BODY.replace("date: 2026-12-22", "date: 22.12.2026")
+        body = body.replace("recall_done: false", "recall_done: no")
+        report = parse_session_result(body)
+        self.assertIn("invalid date: expected YYYY-MM-DD", report.errors)
+        self.assertIn("invalid recall_done: expected true or false", report.errors)
+
+    def test_session_result_rejects_duplicate_key(self) -> None:
+        report = parse_session_result(self.VALID_BODY + "subject: CS\n")
+        self.assertIn("duplicate key: subject", report.errors)
+
+    def test_cli_validate_session_does_not_write(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.md"
+            path.write_text(f"```yaml\n{self.VALID_BODY}```\n", encoding="utf-8")
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(["validate-session", str(path)])
+            self.assertEqual(result, 0)
+            self.assertIn("session_result: PASS", output.getvalue())
+            self.assertIn("write_performed: false", output.getvalue())
 
 
 if __name__ == "__main__":

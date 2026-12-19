@@ -1,0 +1,125 @@
+"""Validation of machine-readable session results."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+import re
+
+REQUIRED_KEYS = (
+    "subject",
+    "date",
+    "duration_min",
+    "artifact_id",
+    "topic_key",
+    "result",
+    "evidence",
+    "debt",
+    "next_task",
+    "recall_done",
+)
+OPTIONAL_KEYS = ("artifact_type", "well", "difficult", "change")
+ALLOWED_KEYS = REQUIRED_KEYS + OPTIONAL_KEYS
+ARTIFACT_TYPES = {"NOTE", "DRL", "UNT", "ADR", "EXM", "unknown"}
+ARTIFACT_ID_RE = re.compile(r"[A-Z]{2,5}-(?:NOTE|DRL|UNT|ADR|EXM)-\d{3,}-[a-z0-9-]+")
+TOPIC_KEY_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+YAML_BLOCK_RE = re.compile(r"```yaml\s*\n(?P<body>.*?)\n```", re.DOTALL)
+
+
+@dataclass
+class SessionReport:
+    values: dict[str, str] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+
+def _extract_body(text: str, report: SessionReport) -> str:
+    blocks = list(YAML_BLOCK_RE.finditer(text))
+    if not blocks:
+        return text
+    if len(blocks) != 1:
+        report.errors.append("expected exactly one yaml block")
+        return ""
+    return blocks[0].group("body")
+
+
+def _validate_value(key: str, value: str, report: SessionReport) -> None:
+    if key == "subject" and not re.fullmatch(r"[A-Z]{2,5}", value):
+        report.errors.append("invalid subject")
+    elif key == "date":
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            report.errors.append("invalid date: expected YYYY-MM-DD")
+    elif key == "duration_min" and value != "unknown":
+        if not value.isdigit() or int(value) <= 0:
+            report.errors.append(
+                "invalid duration_min: expected positive integer or unknown"
+            )
+    elif (
+        key == "artifact_id"
+        and value != "unknown"
+        and not ARTIFACT_ID_RE.fullmatch(value)
+    ):
+        report.errors.append("invalid artifact_id")
+    elif key == "artifact_type" and value not in ARTIFACT_TYPES:
+        report.errors.append("invalid artifact_type")
+    elif (
+        key == "topic_key" and value != "unknown" and not TOPIC_KEY_RE.fullmatch(value)
+    ):
+        report.errors.append("invalid topic_key")
+    elif key == "recall_done" and value not in {"true", "false"}:
+        report.errors.append("invalid recall_done: expected true or false")
+    elif (
+        key
+        in {"result", "evidence", "debt", "next_task", "well", "difficult", "change"}
+        and not value
+    ):
+        report.errors.append(f"empty value: {key}")
+
+
+def parse_session_result(text: str) -> SessionReport:
+    report = SessionReport()
+    body = _extract_body(text, report)
+    for raw_line in body.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        match = re.fullmatch(r"([a-z_]+):[ \t]*(.*?)[ \t]*", line)
+        if not match:
+            report.errors.append(f"invalid line: {line}")
+            continue
+        key, value = match.groups()
+        if key in report.values:
+            report.errors.append(f"duplicate key: {key}")
+            continue
+        if key not in ALLOWED_KEYS:
+            report.errors.append(f"unknown key: {key}")
+            continue
+        report.values[key] = value
+        _validate_value(key, value, report)
+    for key in REQUIRED_KEYS:
+        if key not in report.values:
+            report.errors.append(f"missing key: {key}")
+    return report
+
+
+def validate_session_file(path: Path) -> SessionReport:
+    return parse_session_result(path.read_text(encoding="utf-8"))
+
+
+def format_session_report(report: SessionReport) -> str:
+    lines = [
+        f"session_result: {'PASS' if report.ok else 'FAIL'}",
+        f"errors: {len(report.errors)}",
+    ]
+    lines.extend(f"error: {error}" for error in report.errors)
+    if report.ok:
+        lines.append(f"subject: {report.values['subject']}")
+        lines.append(f"date: {report.values['date']}")
+        lines.append("write_performed: false")
+    return "\n".join(lines)
