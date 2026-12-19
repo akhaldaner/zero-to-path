@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .maps import SUBJECT_MAPS, audit_repository
 
-REPOSITORY_URL = "https://github.com/akhaldaners/zero-to-path"
+REPOSITORY_URL = "https://github.com/akhaldaner/zero-to-path"
 
 
 def render_mentor_bundle(root: Path, subject: str) -> str:

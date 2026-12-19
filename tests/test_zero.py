@@ -333,7 +333,7 @@ active_debt: none_recorded
             self.assertIn("# python_map_of_content.md", text)
             self.assertIn("current_focus: bundle", text)
             self.assertIn(
-                "repository: https://github.com/akhaldaners/zero-to-path", text
+                "repository: https://github.com/akhaldaner/zero-to-path", text
             )
             self.assertIn("Ты получаешь MENTOR_BUNDLE", text)
 
