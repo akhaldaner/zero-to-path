@@ -21,6 +21,16 @@ from zero.maps import (
     parse_topic_rows,
     replace_state_value,
 )
+from zero.recall import (
+    INTERVALS_DAYS,
+    RecallItem,
+    SubjectWindow,
+    apply_recall_outcome,
+    bootstrap_next_recall,
+    build_due_queue,
+    is_recall_due,
+    select_next_subject,
+)
 from zero.session import apply_session, parse_session_result, preview_session
 from zero.verification import (
     format_verification,
@@ -1022,6 +1032,225 @@ class SubjectCodesAndIdTests(unittest.TestCase):
                 )
                 note_text = f"artifact_id: {code}-NOTE-001-x\n"
                 self.assertFalse(require_examples_from_map(root, note_text), code)
+
+
+class RecallCoreTests(unittest.TestCase):
+    def _due_item(
+        self, subject: str, topic_key: str, next_recall: str, confirmed_date: str
+    ) -> RecallItem:
+        return RecallItem(
+            subject=subject,
+            topic_key=topic_key,
+            next_recall=next_recall,
+            confirmed_date=confirmed_date,
+            state="scheduled",
+        )
+
+    def test_bootstrap_sets_next_recall_after_confirmed_date(self) -> None:
+        item = RecallItem(
+            subject="PY", topic_key="print-function", confirmed_date="2026-10-30"
+        )
+        updated = bootstrap_next_recall(item)
+        self.assertEqual(updated.next_recall, "2026-10-31")
+        self.assertEqual(updated.last_recall, "unknown")
+        self.assertEqual(updated.stage, 0)
+        self.assertEqual(updated.failures, 0)
+        self.assertEqual(updated.state, "schedule_unknown")
+        self.assertEqual(updated.confirmed_date, "2026-10-30")
+
+    def test_bootstrap_keeps_existing_next_recall(self) -> None:
+        item = RecallItem(
+            subject="PY",
+            topic_key="variables",
+            confirmed_date="2026-11-05",
+            next_recall="2026-12-01",
+        )
+        self.assertEqual(bootstrap_next_recall(item), item)
+
+    def test_bootstrap_skips_needs_mentor(self) -> None:
+        item = RecallItem(
+            subject="PY",
+            topic_key="variables",
+            confirmed_date="2026-11-05",
+            state="needs_mentor",
+        )
+        self.assertEqual(bootstrap_next_recall(item), item)
+
+    def test_bootstrap_skips_unknown_confirmed_date(self) -> None:
+        item = RecallItem(subject="PY", topic_key="variables")
+        self.assertEqual(bootstrap_next_recall(item), item)
+
+    def test_due_on_exact_date(self) -> None:
+        item = self._due_item("PY", "print-function", "2026-12-20", "2026-10-30")
+        self.assertTrue(is_recall_due(item, "2026-12-20"))
+
+    def test_not_due_for_future_date(self) -> None:
+        item = self._due_item("PY", "print-function", "2026-12-21", "2026-10-30")
+        self.assertFalse(is_recall_due(item, "2026-12-20"))
+
+    def test_not_due_for_unknown_next_recall(self) -> None:
+        item = RecallItem(subject="PY", topic_key="print-function", state="scheduled")
+        self.assertFalse(is_recall_due(item, "2026-12-20"))
+
+    def test_not_due_for_needs_mentor_even_overdue(self) -> None:
+        item = RecallItem(
+            subject="PY",
+            topic_key="print-function",
+            next_recall="2026-11-01",
+            state="needs_mentor",
+        )
+        self.assertFalse(is_recall_due(item, "2026-12-20"))
+
+    def test_budget_ten_minutes_allows_two_items(self) -> None:
+        items = [
+            self._due_item("PY", f"topic-{number}", "2026-12-01", "2026-10-01")
+            for number in range(5)
+        ]
+        queue = build_due_queue(items, "2026-12-20", budget_min=10, item_min=5)
+        self.assertEqual(len(queue), 2)
+
+    def test_budget_nine_minutes_allows_one_item(self) -> None:
+        items = [
+            self._due_item("PY", f"topic-{number}", "2026-12-01", "2026-10-01")
+            for number in range(5)
+        ]
+        queue = build_due_queue(items, "2026-12-20", budget_min=9, item_min=5)
+        self.assertEqual(len(queue), 1)
+
+    def test_budget_four_minutes_allows_nothing(self) -> None:
+        items = [
+            self._due_item("PY", f"topic-{number}", "2026-12-01", "2026-10-01")
+            for number in range(5)
+        ]
+        queue = build_due_queue(items, "2026-12-20", budget_min=4, item_min=5)
+        self.assertEqual(queue, [])
+
+    def test_queue_sorted_by_next_recall_then_confirmed_date(self) -> None:
+        later = self._due_item("PY", "topic-c", "2026-12-10", "2026-11-01")
+        newer_confirm = self._due_item("PY", "topic-a", "2026-12-05", "2026-11-15")
+        unknown_confirm = self._due_item("PY", "topic-b", "2026-12-05", "unknown")
+        queue = build_due_queue(
+            [later, newer_confirm, unknown_confirm],
+            "2026-12-20",
+            budget_min=100,
+            item_min=1,
+        )
+        self.assertEqual(
+            [item.topic_key for item in queue], ["topic-b", "topic-a", "topic-c"]
+        )
+
+    def test_queue_alphabetical_tie_break(self) -> None:
+        py_b = self._due_item("PY", "topic-b", "2026-12-05", "2026-11-15")
+        math_a = self._due_item("MATH", "topic-a", "2026-12-05", "2026-11-15")
+        py_a = self._due_item("PY", "topic-a", "2026-12-05", "2026-11-15")
+        queue = build_due_queue(
+            [py_b, math_a, py_a], "2026-12-20", budget_min=100, item_min=1
+        )
+        self.assertEqual(
+            [(item.subject, item.topic_key) for item in queue],
+            [("MATH", "topic-a"), ("PY", "topic-a"), ("PY", "topic-b")],
+        )
+
+    def test_queue_rejects_zero_item_min(self) -> None:
+        with self.assertRaises(ValueError):
+            build_due_queue([], "2026-12-20", budget_min=10, item_min=0)
+
+    def test_queue_rejects_negative_budget(self) -> None:
+        with self.assertRaises(ValueError):
+            build_due_queue([], "2026-12-20", budget_min=-1, item_min=5)
+
+    def test_pass_from_stage_zero_uses_new_stage_interval(self) -> None:
+        item = RecallItem(subject="PY", topic_key="print-function", stage=0, failures=1)
+        updated = apply_recall_outcome(item, "pass", "2026-12-20")
+        self.assertEqual(updated.stage, 1)
+        self.assertEqual(updated.failures, 0)
+        self.assertEqual(updated.last_recall, "2026-12-20")
+        self.assertEqual(updated.next_recall, "2026-12-23")
+        self.assertEqual(updated.state, "scheduled")
+
+    def test_pass_at_last_stage_stays_and_uses_thirty_days(self) -> None:
+        last_stage = len(INTERVALS_DAYS) - 1
+        item = RecallItem(subject="PY", topic_key="print-function", stage=last_stage)
+        updated = apply_recall_outcome(item, "pass", "2026-12-20")
+        self.assertEqual(updated.stage, last_stage)
+        self.assertEqual(updated.next_recall, "2027-01-19")
+
+    def test_fail_from_stage_two_goes_down_and_tomorrow(self) -> None:
+        item = RecallItem(subject="PY", topic_key="print-function", stage=2)
+        updated = apply_recall_outcome(item, "fail", "2026-12-20")
+        self.assertEqual(updated.stage, 1)
+        self.assertEqual(updated.failures, 1)
+        self.assertEqual(updated.last_recall, "2026-12-20")
+        self.assertEqual(updated.next_recall, "2026-12-21")
+        self.assertEqual(updated.state, "scheduled")
+
+    def test_fail_at_stage_zero_does_not_go_below_zero(self) -> None:
+        item = RecallItem(subject="PY", topic_key="print-function", stage=0)
+        updated = apply_recall_outcome(item, "fail", "2026-12-20")
+        self.assertEqual(updated.stage, 0)
+        self.assertEqual(updated.failures, 1)
+
+    def test_third_fail_needs_mentor_and_not_due(self) -> None:
+        item = RecallItem(subject="PY", topic_key="print-function", stage=2, failures=2)
+        updated = apply_recall_outcome(item, "fail", "2026-12-20")
+        self.assertEqual(updated.failures, 3)
+        self.assertEqual(updated.state, "needs_mentor")
+        self.assertEqual(updated.next_recall, "unknown")
+        self.assertFalse(is_recall_due(updated, "2027-01-01"))
+
+    def test_pass_resets_failures(self) -> None:
+        item = RecallItem(subject="PY", topic_key="print-function", stage=2, failures=2)
+        updated = apply_recall_outcome(item, "pass", "2026-12-20")
+        self.assertEqual(updated.failures, 0)
+
+    def test_skip_returns_equal_item(self) -> None:
+        item = RecallItem(
+            subject="PY",
+            topic_key="print-function",
+            stage=2,
+            last_recall="2026-12-01",
+            next_recall="2026-12-10",
+            failures=1,
+            state="scheduled",
+        )
+        updated = apply_recall_outcome(item, "skip", "2026-12-20")
+        self.assertEqual(updated, item)
+        self.assertEqual(updated.last_recall, "2026-12-01")
+        self.assertEqual(updated.next_recall, "2026-12-10")
+
+    def test_unknown_outcome_raises(self) -> None:
+        item = RecallItem(subject="PY", topic_key="print-function")
+        with self.assertRaises(ValueError):
+            apply_recall_outcome(item, "maybe", "2026-12-20")
+
+    def test_select_subject_unknown_session_is_oldest(self) -> None:
+        known = SubjectWindow(subject="PY", last_confirmed_session="2026-12-19")
+        never = SubjectWindow(subject="MATH")
+        self.assertEqual(select_next_subject([known, never]).subject, "MATH")
+
+    def test_select_subject_earlier_due_beats_unknown(self) -> None:
+        with_due = SubjectWindow(
+            subject="PY",
+            last_confirmed_session="2026-12-19",
+            earliest_due_recall="2026-12-20",
+        )
+        without_due = SubjectWindow(subject="MATH", last_confirmed_session="2026-12-19")
+        self.assertEqual(select_next_subject([without_due, with_due]).subject, "PY")
+
+    def test_select_subject_alphabetical_tie_break(self) -> None:
+        math = SubjectWindow(subject="MATH")
+        linux = SubjectWindow(subject="LIN")
+        self.assertEqual(select_next_subject([math, linux]).subject, "LIN")
+
+    def test_select_subject_empty_list_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            select_next_subject([])
+
+    def test_select_subject_does_not_change_input_list(self) -> None:
+        candidates = [SubjectWindow(subject="PY"), SubjectWindow(subject="LIN")]
+        before = list(candidates)
+        select_next_subject(candidates)
+        self.assertEqual(candidates, before)
 
 
 if __name__ == "__main__":
