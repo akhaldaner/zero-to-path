@@ -6,11 +6,11 @@
 
 - Предмет: Computer Science
 - Уровень: unknown
-- Активный источник: Боснова, Информатика 6
+- Активный источник: Босова, Информатика 6
 - Фокус: возврат после перерыва, Re-entry Recall, затем тема алгоритма
 - Подтвержденный долг: none_recorded
 - Текущая задача: получить результаты Re-entry Recall по двум mastered-темам
-- Следующая задача: NOTE algorithm-and-executor по Боснова, раздел 14
+- Следующая задача: NOTE algorithm-and-executor по Босова, раздел 14
 
 ## 1. Запуск ментора
 
@@ -35,7 +35,7 @@
 ## 2. Активный источник и прогрессия
 
 ```yaml
-active_source: Боснова, Информатика 6
+active_source: Босова, Информатика 6
 source_location: раздел 14, что такое алгоритм
 source_route_status: reentry_before_new_topic
 current_source_unit: Re-entry Recall по объектам и системам объектов
@@ -128,7 +128,7 @@ require_executable_examples: false
 current_level: unknown
 current_focus: Re-entry Recall после перерыва, затем алгоритм и исполнитель
 current_topic: objects-and-sets and systems-of-objects
-active_source: Боснова, Информатика 6
+active_source: Босова, Информатика 6
 source_location: раздел 14, что такое алгоритм
 current_task: получить результаты Re-entry Recall по двум mastered-темам
 next_task: NOTE algorithm-and-executor после разбора recall
