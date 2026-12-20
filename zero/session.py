@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import re
 
-from .maps import SUBJECT_CODES, SUBJECT_MAPS, replace_state_value
+from .maps import SUBJECT_CODES, SUBJECT_MAPS, parse_current_state
 
 REQUIRED_KEYS = (
     "subject",
@@ -142,6 +142,29 @@ def format_session_report(report: SessionReport) -> str:
     return "\n".join(lines)
 
 
+_STATE_SECTION_TITLE = "Текущий уровень и фокус"
+
+
+def _replace_in_state_section(text: str, key: str, value: str) -> str:
+    # Заменяет значение ключа только внутри канонического раздела состояния,
+    # чтобы ранние вхождения ключа в примерах не перехватывали запись.
+    section_pattern = re.compile(
+        rf"^##[^\n]*{re.escape(_STATE_SECTION_TITLE)}[^\n]*\n(?P<body>.*?)(?=^##\s|\Z)",
+        re.MULTILINE | re.DOTALL,
+    )
+    match = section_pattern.search(text)
+    if match is None:
+        raise ValueError("state section is missing")
+    body = match.group("body")
+    key_pattern = re.compile(rf"^({re.escape(key)}):[^\n]*$", re.MULTILINE)
+    new_body, count = key_pattern.subn(
+        lambda m: f"{m.group(1)}: {value}", body, count=1
+    )
+    if count != 1:
+        raise ValueError(f"cannot update state key: {key}")
+    return text[: match.start("body")] + new_body + text[match.end("body"):]
+
+
 def preview_session(root: Path, session_path: Path) -> SessionPreview:
     report = validate_session_file(session_path)
     preview = SessionPreview(report=report)
@@ -160,25 +183,35 @@ def preview_session(root: Path, session_path: Path) -> SessionPreview:
         report.errors.append(f"subject map is missing: {map_path}")
         return preview
 
+    # Наличие и старые значения берем только из канонического раздела состояния,
+    # а не поиском по всему документу, где ключ может встретиться в примере.
+    state = parse_current_state(original)
     updated = original
     preview.updated_text = original
-    proposed = {
-        "next_task": report.values["next_task"],
-        "active_debt": report.values["debt"],
-        # Дата фактической сессии из SESSION_RESULT, а не дата запуска команды.
-        "last_confirmed_session": report.values["date"],
-    }
+    if report.values["result"] == "completed":
+        # Задача переходит: текущей становится следующая, следующая обнуляется.
+        proposed = {
+            "current_task": report.values["next_task"],
+            "next_task": "unknown",
+            "active_debt": report.values["debt"],
+            # Дата фактической сессии из SESSION_RESULT, а не дата запуска команды.
+            "last_confirmed_session": report.values["date"],
+        }
+    else:
+        proposed = {
+            "next_task": report.values["next_task"],
+            "active_debt": report.values["debt"],
+            # Дата фактической сессии из SESSION_RESULT, а не дата запуска команды.
+            "last_confirmed_session": report.values["date"],
+        }
     changes: list[str] = []
     for key, value in proposed.items():
-        current = re.search(
-            rf"^{re.escape(key)}:[ \t]*(.*?)[ \t]*$", updated, re.MULTILINE
-        )
-        if current is None:
+        if key not in state:
             report.errors.append(f"missing state key in map: {key}")
             return preview
-        old_value = current.group(1)
+        old_value = state[key]
         if old_value != value:
-            updated = replace_state_value(updated, key, value)
+            updated = _replace_in_state_section(updated, key, value)
             changes.append(f"{key}: {old_value} -> {value}")
 
     preview.changes = changes

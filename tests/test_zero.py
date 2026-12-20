@@ -291,12 +291,12 @@ workflow ok
             self.assertTrue(validation.ok, validation.errors)
             planned = preview_session(root, session_path)
             self.assertTrue(planned.ok, planned.report.errors)
-            self.assertIn("+next_task: run integration recall", planned.diff)
+            self.assertIn("+current_task: run integration recall", planned.diff)
             preview, preview_written = apply_session(root, session_path)
             self.assertTrue(preview.ok, preview.report.errors)
             self.assertTrue(preview_written)
             self.assertIn(
-                "next_task: run integration recall",
+                "current_task: run integration recall",
                 (root / "map_of_content" / "python_map_of_content.md").read_text(
                     encoding="utf-8"
                 ),
@@ -541,6 +541,8 @@ recall_done: false
         maps.mkdir()
         map_path = maps / "python_map_of_content.md"
         map_path.write_text(
+            "## 5. Текущий уровень и фокус\n"
+            "\n"
             "current_level: L2\n"
             "current_focus: test\n"
             "current_task: unknown\n"
@@ -570,8 +572,9 @@ recall_done: false
             preview = preview_session(root, session_path)
             self.assertTrue(preview.ok, preview.report.errors)
             self.assertEqual(len(preview.changes), 3)
-            self.assertIn("-next_task: unknown", preview.diff)
-            self.assertIn("+next_task: independent transfer", preview.diff)
+            self.assertIn("-current_task: unknown", preview.diff)
+            self.assertIn("+current_task: independent transfer", preview.diff)
+            self.assertIn("next_task: unknown", preview.updated_text)
             self.assertIn("-active_debt: none_recorded", preview.diff)
             self.assertIn("+active_debt: practice debt", preview.diff)
             self.assertIn("-last_confirmed_session: unknown", preview.diff)
@@ -627,7 +630,7 @@ recall_done: false
             self.assertIn("session_preview: PASS", output.getvalue())
             self.assertIn("changes: 3", output.getvalue())
             self.assertIn("write_performed: false", output.getvalue())
-            self.assertIn("+next_task: independent transfer", output.getvalue())
+            self.assertIn("+current_task: independent transfer", output.getvalue())
             self.assertIn("+last_confirmed_session: 2026-12-22", output.getvalue())
 
     def test_apply_session_function_writes_safe_state(self) -> None:
@@ -641,10 +644,10 @@ recall_done: false
             self.assertTrue(preview.ok, preview.report.errors)
             self.assertTrue(write_performed)
             updated = map_path.read_text(encoding="utf-8")
-            self.assertIn("next_task: independent transfer", updated)
+            self.assertIn("current_task: independent transfer", updated)
+            self.assertIn("next_task: unknown", updated)
             self.assertIn("active_debt: practice debt", updated)
             self.assertIn("last_confirmed_session: 2026-12-22", updated)
-            self.assertIn("current_task: unknown", updated)
             self.assertNotEqual(updated, original)
 
     def test_apply_session_without_write_requires_confirmation(self) -> None:
@@ -678,7 +681,8 @@ recall_done: false
             self.assertIn("session_apply: PASS", output.getvalue())
             self.assertIn("write_performed: true", output.getvalue())
             updated = map_path.read_text(encoding="utf-8")
-            self.assertIn("next_task: independent transfer", updated)
+            self.assertIn("current_task: independent transfer", updated)
+            self.assertIn("next_task: unknown", updated)
             self.assertIn("active_debt: practice debt", updated)
             self.assertIn("last_confirmed_session: 2026-12-22", updated)
 
@@ -783,6 +787,8 @@ recall_done: false
             maps.mkdir()
             map_path = maps / "python_map_of_content.md"
             map_path.write_text(
+                "## 5. Текущий уровень и фокус\n"
+                "\n"
                 "current_level: L2\n"
                 "current_focus: test\n"
                 "current_task: unknown\n"
@@ -848,7 +854,9 @@ recall_done: false
             "| print-function | print() | L1 | [[PY-NOTE-001-print-function]] | [[PY-DRL-001-print-function-prediction]] | unknown | mastered | 2026-10-29 | 2026-10-30 | PETITION 2026-10-29 |\n"
         )
         expected = (
-            map_text.replace("next_task: unknown", "next_task: independent transfer")
+            map_text.replace(
+                "current_task: keep this task", "current_task: independent transfer"
+            )
             .replace("active_debt: none_recorded", "active_debt: practice debt")
             .replace(
                 "last_confirmed_session: unknown", "last_confirmed_session: 2026-12-22"
@@ -870,6 +878,8 @@ recall_done: false
 
     def test_all_subjects_preview_and_apply_their_own_map(self) -> None:
         minimal_map = (
+            "## 5. Текущий уровень и фокус\n"
+            "\n"
             "current_level: unknown\n"
             "current_focus: test\n"
             "current_task: unknown\n"
@@ -901,7 +911,8 @@ recall_done: false
                     self.assertTrue(applied.ok, applied.report.errors)
                     self.assertTrue(written)
                     updated = map_path.read_text(encoding="utf-8")
-                    self.assertIn("next_task: independent transfer", updated)
+                    self.assertIn("current_task: independent transfer", updated)
+                    self.assertIn("next_task: unknown", updated)
                     self.assertIn("active_debt: none_recorded", updated)
                     self.assertIn("last_confirmed_session: 2026-12-22", updated)
 
