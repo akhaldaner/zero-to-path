@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date
 from pathlib import Path
 import sys
 
@@ -22,6 +23,14 @@ from .session import (
     format_session_report,
     preview_session,
     validate_session_file,
+)
+from .recall_io import (
+    apply_recall,
+    collect_recall_queue,
+    format_recall_apply,
+    format_recall_preview,
+    format_recall_queue,
+    preview_recall,
 )
 from .verification import (
     format_verification,
@@ -48,6 +57,15 @@ def build_parser() -> argparse.ArgumentParser:
     new_note.add_argument("--output-dir", type=Path)
     verify = subparsers.add_parser("verify-note")
     verify.add_argument("path", type=Path)
+    recall = subparsers.add_parser("recall")
+    recall.add_argument("--budget-min", type=int, required=True)
+    recall.add_argument("--date")
+    recall.add_argument("--subject")
+    preview_recall_parser = subparsers.add_parser("preview-recall")
+    preview_recall_parser.add_argument("path", type=Path)
+    apply_recall_parser = subparsers.add_parser("apply-recall")
+    apply_recall_parser.add_argument("path", type=Path)
+    apply_recall_parser.add_argument("--write", action="store_true")
     validate_session = subparsers.add_parser("validate-session")
     validate_session.add_argument("path", type=Path)
     preview = subparsers.add_parser("preview-session")
@@ -92,6 +110,25 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(format_verification(report))
             return 0 if report.ok else 1
+        if args.command == "recall":
+            on_date = args.date or date.today().isoformat()
+            queue = collect_recall_queue(
+                args.root, on_date, args.budget_min, subject=args.subject
+            )
+            print(format_recall_queue(queue, on_date, args.budget_min))
+            return 0
+        if args.command == "preview-recall":
+            preview = preview_recall(args.root, args.path)
+            print(format_recall_preview(preview))
+            return 0 if preview.ok else 1
+        if args.command == "apply-recall":
+            if not args.write:
+                preview = preview_recall(args.root, args.path)
+                print(format_recall_apply(preview, False, False))
+                return 1 if not preview.ok else 2
+            preview, write_performed = apply_recall(args.root, args.path)
+            print(format_recall_apply(preview, True, write_performed))
+            return 0 if preview.ok else 1
         if args.command == "validate-session":
             report = validate_session_file(args.path)
             print(format_session_report(report))
