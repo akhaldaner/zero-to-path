@@ -230,6 +230,7 @@ source_location: test
 current_task: unknown
 next_task: unknown
 active_debt: none_recorded
+last_confirmed_session: unknown
 
 ## 7. Таблица тем
 
@@ -532,7 +533,9 @@ recall_done: false
             self.assertIn("session_result: PASS", output.getvalue())
             self.assertIn("write_performed: false", output.getvalue())
 
-    def _preview_root(self, directory: str) -> tuple[Path, Path]:
+    def _preview_root(
+        self, directory: str, last_confirmed_session: str = "unknown"
+    ) -> tuple[Path, Path]:
         root = Path(directory)
         maps = root / "map_of_content"
         maps.mkdir()
@@ -542,7 +545,8 @@ recall_done: false
             "current_focus: test\n"
             "current_task: unknown\n"
             "next_task: unknown\n"
-            "active_debt: none_recorded\n",
+            "active_debt: none_recorded\n"
+            f"last_confirmed_session: {last_confirmed_session}\n",
             encoding="utf-8",
         )
         return root, map_path
@@ -565,16 +569,20 @@ recall_done: false
             original = map_path.read_text(encoding="utf-8")
             preview = preview_session(root, session_path)
             self.assertTrue(preview.ok, preview.report.errors)
-            self.assertEqual(len(preview.changes), 2)
+            self.assertEqual(len(preview.changes), 3)
             self.assertIn("-next_task: unknown", preview.diff)
             self.assertIn("+next_task: independent transfer", preview.diff)
             self.assertIn("-active_debt: none_recorded", preview.diff)
             self.assertIn("+active_debt: practice debt", preview.diff)
+            self.assertIn("-last_confirmed_session: unknown", preview.diff)
+            self.assertIn("+last_confirmed_session: 2026-12-22", preview.diff)
             self.assertEqual(map_path.read_text(encoding="utf-8"), original)
 
     def test_preview_session_allows_noop_without_diff(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, map_path = self._preview_root(directory)
+            root, map_path = self._preview_root(
+                directory, last_confirmed_session="2026-12-22"
+            )
             session_path = self._write_preview_session(
                 directory, "unknown", "none_recorded"
             )
@@ -617,9 +625,10 @@ recall_done: false
                 )
             self.assertEqual(result, 0)
             self.assertIn("session_preview: PASS", output.getvalue())
-            self.assertIn("changes: 2", output.getvalue())
+            self.assertIn("changes: 3", output.getvalue())
             self.assertIn("write_performed: false", output.getvalue())
             self.assertIn("+next_task: independent transfer", output.getvalue())
+            self.assertIn("+last_confirmed_session: 2026-12-22", output.getvalue())
 
     def test_apply_session_function_writes_safe_state(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -634,6 +643,7 @@ recall_done: false
             updated = map_path.read_text(encoding="utf-8")
             self.assertIn("next_task: independent transfer", updated)
             self.assertIn("active_debt: practice debt", updated)
+            self.assertIn("last_confirmed_session: 2026-12-22", updated)
             self.assertIn("current_task: unknown", updated)
             self.assertNotEqual(updated, original)
 
@@ -670,10 +680,13 @@ recall_done: false
             updated = map_path.read_text(encoding="utf-8")
             self.assertIn("next_task: independent transfer", updated)
             self.assertIn("active_debt: practice debt", updated)
+            self.assertIn("last_confirmed_session: 2026-12-22", updated)
 
     def test_cli_apply_session_with_write_allows_noop(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root, map_path = self._preview_root(directory)
+            root, map_path = self._preview_root(
+                directory, last_confirmed_session="2026-12-22"
+            )
             session_path = self._write_preview_session(
                 directory, "unknown", "none_recorded"
             )
@@ -710,6 +723,187 @@ recall_done: false
             self.assertIn("session_apply: FAIL", output.getvalue())
             self.assertIn("write_performed: false", output.getvalue())
             self.assertEqual(map_path.read_text(encoding="utf-8"), original)
+
+    def test_cli_preview_keeps_map_bytes_identical(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            original_bytes = map_path.read_bytes()
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(
+                    ["--root", str(root), "preview-session", str(session_path)]
+                )
+            self.assertEqual(result, 0)
+            self.assertIn("changes: 3", output.getvalue())
+            self.assertEqual(map_path.read_bytes(), original_bytes)
+
+    def test_cli_apply_writes_session_date_not_run_date(self) -> None:
+        # Дата сессии в прошлом и заведомо не совпадает с днем запуска команды.
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            session_path.write_text(
+                session_path.read_text(encoding="utf-8").replace(
+                    "date: 2026-12-22", "date: 2026-11-30"
+                ),
+                encoding="utf-8",
+            )
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(
+                    ["--root", str(root), "apply-session", str(session_path), "--write"]
+                )
+            self.assertEqual(result, 0)
+            updated = map_path.read_text(encoding="utf-8")
+            self.assertIn("last_confirmed_session: 2026-11-30", updated)
+            self.assertNotIn("last_confirmed_session: 2026-12-22", updated)
+
+    def test_noop_requires_all_three_values_to_match(self) -> None:
+        # Первые два поля совпадают, дата отличается: no-op невозможен.
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "unknown", "none_recorded"
+            )
+            preview = preview_session(root, session_path)
+            self.assertTrue(preview.ok, preview.report.errors)
+            self.assertEqual(
+                preview.changes, ["last_confirmed_session: unknown -> 2026-12-22"]
+            )
+
+    def test_missing_last_confirmed_session_fails_without_write(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            maps = root / "map_of_content"
+            maps.mkdir()
+            map_path = maps / "python_map_of_content.md"
+            map_path.write_text(
+                "current_level: L2\n"
+                "current_focus: test\n"
+                "current_task: unknown\n"
+                "next_task: unknown\n"
+                "active_debt: none_recorded\n",
+                encoding="utf-8",
+            )
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            original_bytes = map_path.read_bytes()
+            preview = preview_session(root, session_path)
+            self.assertFalse(preview.ok)
+            self.assertIn(
+                "missing state key in map: last_confirmed_session",
+                preview.report.errors,
+            )
+            self.assertEqual(preview.changes, [])
+            self.assertEqual(preview.diff, "")
+            applied, written = apply_session(root, session_path)
+            self.assertFalse(applied.ok)
+            self.assertFalse(written)
+            self.assertEqual(map_path.read_bytes(), original_bytes)
+
+    def test_invalid_date_writes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, map_path = self._preview_root(directory)
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            session_path.write_text(
+                session_path.read_text(encoding="utf-8").replace(
+                    "date: 2026-12-22", "date: 22.12.2026"
+                ),
+                encoding="utf-8",
+            )
+            original_bytes = map_path.read_bytes()
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(
+                    ["--root", str(root), "apply-session", str(session_path), "--write"]
+                )
+            self.assertEqual(result, 1)
+            self.assertIn("session_apply: FAIL", output.getvalue())
+            self.assertIn("write_performed: false", output.getvalue())
+            self.assertEqual(map_path.read_bytes(), original_bytes)
+
+    def test_apply_changes_only_three_state_lines(self) -> None:
+        map_text = (
+            "## 5. Текущий уровень и фокус\n"
+            "\n"
+            "current_level: L2\n"
+            "current_focus: test\n"
+            "current_task: keep this task\n"
+            "next_task: unknown\n"
+            "active_debt: none_recorded\n"
+            "last_confirmed_session: unknown\n"
+            "\n"
+            "## 7. Таблица тем\n"
+            "\n"
+            "| topic_key | topic | level | note_id | practice_id | exam_id | status | proposed_date | confirmed_date | evidence |\n"
+            "|---|---|---|---|---|---|---|---|---|---|\n"
+            "| print-function | print() | L1 | [[PY-NOTE-001-print-function]] | [[PY-DRL-001-print-function-prediction]] | unknown | mastered | 2026-10-29 | 2026-10-30 | PETITION 2026-10-29 |\n"
+        )
+        expected = (
+            map_text.replace("next_task: unknown", "next_task: independent transfer")
+            .replace("active_debt: none_recorded", "active_debt: practice debt")
+            .replace(
+                "last_confirmed_session: unknown", "last_confirmed_session: 2026-12-22"
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            maps = root / "map_of_content"
+            maps.mkdir()
+            map_path = maps / "python_map_of_content.md"
+            map_path.write_text(map_text, encoding="utf-8")
+            session_path = self._write_preview_session(
+                directory, "independent transfer", "practice debt"
+            )
+            preview, written = apply_session(root, session_path)
+            self.assertTrue(preview.ok, preview.report.errors)
+            self.assertTrue(written)
+            self.assertEqual(map_path.read_text(encoding="utf-8"), expected)
+
+    def test_all_subjects_preview_and_apply_their_own_map(self) -> None:
+        minimal_map = (
+            "current_level: unknown\n"
+            "current_focus: test\n"
+            "current_task: unknown\n"
+            "next_task: unknown\n"
+            "active_debt: old_debt\n"
+            "last_confirmed_session: unknown\n"
+        )
+        for code, subject_name in SUBJECT_CODES.items():
+            with self.subTest(subject=code):
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    maps = root / "map_of_content"
+                    maps.mkdir()
+                    map_path = maps / SUBJECT_MAPS[subject_name]
+                    map_path.write_text(minimal_map, encoding="utf-8")
+                    body = self.VALID_BODY.replace("subject: PY", f"subject: {code}")
+                    body = body.replace(
+                        "artifact_id: PY-DRL-004-nested-conditions",
+                        f"artifact_id: {code}-DRL-004-nested-conditions",
+                    )
+                    session_path = Path(directory) / "session.md"
+                    session_path.write_text(body, encoding="utf-8")
+                    preview = preview_session(root, session_path)
+                    self.assertTrue(preview.ok, preview.report.errors)
+                    self.assertEqual(preview.map_path, map_path)
+                    self.assertEqual(len(preview.changes), 3)
+                    self.assertEqual(map_path.read_text(encoding="utf-8"), minimal_map)
+                    applied, written = apply_session(root, session_path)
+                    self.assertTrue(applied.ok, applied.report.errors)
+                    self.assertTrue(written)
+                    updated = map_path.read_text(encoding="utf-8")
+                    self.assertIn("next_task: independent transfer", updated)
+                    self.assertIn("active_debt: none_recorded", updated)
+                    self.assertIn("last_confirmed_session: 2026-12-22", updated)
 
 
 class EdgeCaseTests(unittest.TestCase):

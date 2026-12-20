@@ -165,7 +165,10 @@ def preview_session(root: Path, session_path: Path) -> SessionPreview:
     proposed = {
         "next_task": report.values["next_task"],
         "active_debt": report.values["debt"],
+        # Дата фактической сессии из SESSION_RESULT, а не дата запуска команды.
+        "last_confirmed_session": report.values["date"],
     }
+    changes: list[str] = []
     for key, value in proposed.items():
         current = re.search(
             rf"^{re.escape(key)}:[ \t]*(.*?)[ \t]*$", updated, re.MULTILINE
@@ -176,8 +179,9 @@ def preview_session(root: Path, session_path: Path) -> SessionPreview:
         old_value = current.group(1)
         if old_value != value:
             updated = replace_state_value(updated, key, value)
-            preview.changes.append(f"{key}: {old_value} -> {value}")
+            changes.append(f"{key}: {old_value} -> {value}")
 
+    preview.changes = changes
     preview.updated_text = updated
     if updated != original:
         preview.diff = "".join(
