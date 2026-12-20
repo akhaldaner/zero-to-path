@@ -24,6 +24,7 @@ from .session import (
     preview_session,
     validate_session_file,
 )
+from .plan import build_plan, format_plan
 from .recall_io import (
     apply_recall,
     collect_recall_queue,
@@ -78,6 +79,11 @@ def build_parser() -> argparse.ArgumentParser:
     mentor_bundle = bundle_subparsers.add_parser("mentor")
     mentor_bundle.add_argument("subject")
     mentor_bundle.add_argument("--output-dir", type=Path)
+    plan = subparsers.add_parser("plan")
+    plan.add_argument("--minutes", type=int, required=True)
+    plan.add_argument("--recall-minutes", type=int, default=10)
+    plan.add_argument("--date")
+    plan.add_argument("--subject")
     return parser
 
 
@@ -145,6 +151,17 @@ def main(argv: list[str] | None = None) -> int:
             preview, write_performed = apply_session(args.root, args.path)
             print(format_session_apply(preview, True, write_performed))
             return 0 if preview.ok else 1
+        if args.command == "plan":
+            on_date = args.date or date.today().isoformat()
+            plan = build_plan(
+                args.root,
+                on_date,
+                args.minutes,
+                recall_minutes=args.recall_minutes,
+                subject=args.subject,
+            )
+            print(format_plan(plan))
+            return 0
         if args.command == "bundle" and args.bundle_command == "mentor":
             path = create_mentor_bundle(args.root, args.subject, args.output_dir)
             print(f"created: {path}")
