@@ -16,7 +16,7 @@
 
 - [CORE.md](CORE.md): общие правила обучения, артефактов, проверок и взаимодействия с ИИ.
 - `map_of_content/`: пять предметных карт со состоянием, стандартами, повторениями и лаунчерами менторов.
-- [DECISIONS.md](DECISIONS.md): принятые архитектурные решения, включая D-011 о recall и скользящих окнах.
+- [DECISIONS.md](DECISIONS.md): принятые архитектурные решения, включая D-011 о recall, D-014 о маршрутном менторе и D-015 о решении `mastered`.
 - [ROADMAP.md](ROADMAP.md): рабочий план, критерии приемки и открытые вопросы.
 
 Отдельный ручной файл оперативного состояния не ведется. Карты предметов являются каноническими источниками состояния. Слепки для LLM собираются из них программой `zero`.
@@ -40,6 +40,7 @@ zero-to-path/
 │   ├── cli.py
 │   ├── generation.py
 │   ├── maps.py
+│   ├── mastery.py
 │   ├── plan.py
 │   ├── recall.py
 │   ├── recall_io.py
@@ -110,6 +111,23 @@ python3 -m zero apply-session /absolute/path/to/session.md --write
 - при любом другом значении `result` `current_task` не меняется, а новый `next_task` из `SESSION_RESULT` записывается в `next_task`; также обновляются `active_debt` и `last_confirmed_session`.
 
 `Completed` и другие написания с отличающимся регистром не считаются `completed`. Значения читаются и изменяются только в каноническом разделе `Текущий уровень и фокус`, не в примерах `SESSION_RESULT`. Отсутствие любого обрабатываемого для данного результата поля дает ошибку без частичного diff и без записи. Для `last_confirmed_session` всегда берется `date` из результата. Строки тем, `status`, evidence, `confirmed_date`, таблица повторений и `mastered` этой командой не меняются.
+
+### Решение о mastered и MASTERY_RESULT
+
+Проверка и запись отдельного заключения предметного ментора:
+
+```bash
+python3 -m zero validate-mastery /absolute/path/to/mastery-result.md
+python3 -m zero preview-mastery /absolute/path/to/mastery-result.md
+python3 -m zero apply-mastery /absolute/path/to/mastery-result.md
+python3 -m zero apply-mastery /absolute/path/to/mastery-result.md --write
+```
+
+`apply-mastery` без `--write` только показывает diff. Для валидного положительного результата он возвращает код 2 и требует явного подтверждения записи. Для валидного `not_yet` изменений нет и подтверждение записи не требуется.
+
+`SESSION_RESULT` и `RECALL_RESULT` не присваивают `mastered`. Положительная запись допускается только при `decision: mastered`, успешной независимой проверке, успешном письменном объяснении и конкретных прямых доказательствах. Программа меняет только `status`, `confirmed_date` и `evidence` одной строки темы, сохраняя прежнее evidence. Таблица повторений этим результатом не изменяется. При `not_yet` или failed проверке карта не меняется.
+
+Повторное подтверждение уже существующего `mastered`, понижение статуса и отмена старого решения пока не реализованы. Полный контракт находится в `CORE.md` и D-015.
 
 ### Повторения
 
