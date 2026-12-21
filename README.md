@@ -102,7 +102,14 @@ python3 -m zero apply-session /absolute/path/to/session.md
 python3 -m zero apply-session /absolute/path/to/session.md --write
 ```
 
-`apply-session` без `--write` только показывает diff, не записывает и возвращает код 2 для валидного результата. С `--write` разрешено менять только `next_task`, `active_debt` и `last_confirmed_session`. Для последнего поля берется `date` из `SESSION_RESULT`. Статусы, evidence и даты тем не меняются.
+`apply-session` без `--write` только показывает diff, не записывает и возвращает код 2 для валидного результата. Дальнейшие изменения видны в этом diff до явного разрешения записи.
+
+С `--write` применяется точное, чувствительное к регистру правило `result`:
+
+- при `result: completed` в `current_task` переносится `next_task` из `SESSION_RESULT`, а в карте `next_task` становится `unknown`; заодно обновляются `active_debt` и `last_confirmed_session`;
+- при любом другом значении `result` `current_task` не меняется, а новый `next_task` из `SESSION_RESULT` записывается в `next_task`; также обновляются `active_debt` и `last_confirmed_session`.
+
+`Completed` и другие написания с отличающимся регистром не считаются `completed`. Значения читаются и изменяются только в каноническом разделе `Текущий уровень и фокус`, не в примерах `SESSION_RESULT`. Отсутствие любого обрабатываемого для данного результата поля дает ошибку без частичного diff и без записи. Для `last_confirmed_session` всегда берется `date` из результата. Строки тем, `status`, evidence, `confirmed_date`, таблица повторений и `mastered` этой командой не меняются.
 
 ### Повторения
 
