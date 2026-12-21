@@ -9,6 +9,14 @@ import sys
 
 from .bundles import create_mentor_bundle
 from .generation import create_note
+from .mastery import (
+    apply_mastery,
+    format_mastery_apply,
+    format_mastery_preview,
+    format_mastery_report,
+    preview_mastery,
+    validate_mastery_file,
+)
 from .maps import (
     DEFAULT_ROOT,
     audit_repository,
@@ -74,6 +82,13 @@ def build_parser() -> argparse.ArgumentParser:
     apply = subparsers.add_parser("apply-session")
     apply.add_argument("path", type=Path)
     apply.add_argument("--write", action="store_true")
+    validate_mastery = subparsers.add_parser("validate-mastery")
+    validate_mastery.add_argument("path", type=Path)
+    preview_mastery_parser = subparsers.add_parser("preview-mastery")
+    preview_mastery_parser.add_argument("path", type=Path)
+    apply_mastery_parser = subparsers.add_parser("apply-mastery")
+    apply_mastery_parser.add_argument("path", type=Path)
+    apply_mastery_parser.add_argument("--write", action="store_true")
     bundle = subparsers.add_parser("bundle")
     bundle_subparsers = bundle.add_subparsers(dest="bundle_command", required=True)
     mentor_bundle = bundle_subparsers.add_parser("mentor")
@@ -162,6 +177,24 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(format_plan(plan))
             return 0
+        if args.command == "validate-mastery":
+            report = validate_mastery_file(args.path)
+            print(format_mastery_report(report))
+            return 0 if report.ok else 1
+        if args.command == "preview-mastery":
+            preview = preview_mastery(args.root, args.path)
+            print(format_mastery_preview(preview))
+            return 0 if preview.ok else 1
+        if args.command == "apply-mastery":
+            if not args.write:
+                preview = preview_mastery(args.root, args.path)
+                print(format_mastery_apply(preview, False, False))
+                if not preview.ok:
+                    return 1
+                return 2 if preview.changes else 0
+            preview, write_performed = apply_mastery(args.root, args.path)
+            print(format_mastery_apply(preview, True, write_performed))
+            return 0 if preview.ok else 1
         if args.command == "bundle" and args.bundle_command == "mentor":
             path = create_mentor_bundle(args.root, args.subject, args.output_dir)
             print(f"created: {path}")
