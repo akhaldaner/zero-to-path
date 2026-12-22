@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 import sys
 
-from .bundles import create_mentor_bundle
+from .bundles import create_mentor_bundle, create_route_bundle, create_route_bundle
 from .generation import create_note
 from .mastery import (
     apply_mastery,
@@ -33,6 +33,20 @@ from .session import (
     validate_session_file,
 )
 from .plan import build_plan, format_plan
+from .route import (
+    create_default_route_map,
+    format_route_audit,
+    format_route_show,
+    format_route_tracker,
+    validate_route_map,
+)
+from .route import (
+    create_default_route_map,
+    format_route_audit,
+    format_route_show,
+    format_route_tracker,
+    validate_route_map,
+)
 from .recall_io import (
     apply_recall,
     collect_recall_queue,
@@ -94,6 +108,14 @@ def build_parser() -> argparse.ArgumentParser:
     mentor_bundle = bundle_subparsers.add_parser("mentor")
     mentor_bundle.add_argument("subject")
     mentor_bundle.add_argument("--output-dir", type=Path)
+    route_bundle = bundle_subparsers.add_parser("route")
+    route_bundle.add_argument("--output-dir", type=Path)
+    route = subparsers.add_parser("route")
+    route_subparsers = route.add_subparsers(dest="route_command", required=True)
+    route_subparsers.add_parser("init")
+    route_subparsers.add_parser("audit")
+    route_subparsers.add_parser("show")
+    route_subparsers.add_parser("tracker")
     plan = subparsers.add_parser("plan")
     plan.add_argument("--minutes", type=int, required=True)
     plan.add_argument("--recall-minutes", type=int, default=10)
@@ -195,6 +217,66 @@ def main(argv: list[str] | None = None) -> int:
             preview, write_performed = apply_mastery(args.root, args.path)
             print(format_mastery_apply(preview, True, write_performed))
             return 0 if preview.ok else 1
+        if args.command == "route":
+            if args.route_command == "init":
+                path = create_default_route_map(args.root)
+                print(f"created: {path}")
+                return 0
+            report = validate_route_map(args.root)
+            if args.route_command == "audit":
+                print(format_route_audit(report))
+                return 0 if report.ok else 1
+            if not report.ok:
+                print(format_route_audit(report))
+                return 1
+            if args.route_command == "show":
+                print(format_route_show(args.root))
+                return 0
+            if args.route_command == "tracker":
+                print(format_route_tracker(args.root))
+                return 0
+        if args.command == "bundle" and args.bundle_command == "route":
+            audit = audit_repository(args.root)
+            if not audit.ok:
+                print(format_audit(audit))
+                return 1
+            report = validate_route_map(args.root)
+            if not report.ok:
+                print(format_route_audit(report))
+                return 1
+            path = create_route_bundle(args.root, args.output_dir)
+            print(f"created: {path}")
+            return 0
+        if args.command == "route":
+            if args.route_command == "init":
+                path = create_default_route_map(args.root)
+                print(f"created: {path}")
+                return 0
+            report = validate_route_map(args.root)
+            if args.route_command == "audit":
+                print(format_route_audit(report))
+                return 0 if report.ok else 1
+            if not report.ok:
+                print(format_route_audit(report))
+                return 1
+            if args.route_command == "show":
+                print(format_route_show(args.root))
+                return 0
+            if args.route_command == "tracker":
+                print(format_route_tracker(args.root))
+                return 0
+        if args.command == "bundle" and args.bundle_command == "route":
+            audit = audit_repository(args.root)
+            if not audit.ok:
+                print(format_audit(audit))
+                return 1
+            report = validate_route_map(args.root)
+            if not report.ok:
+                print(format_route_audit(report))
+                return 1
+            path = create_route_bundle(args.root, args.output_dir)
+            print(f"created: {path}")
+            return 0
         if args.command == "bundle" and args.bundle_command == "mentor":
             path = create_mentor_bundle(args.root, args.subject, args.output_dir)
             print(f"created: {path}")
