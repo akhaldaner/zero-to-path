@@ -71,7 +71,7 @@ def create_note(
     if not re.fullmatch(r"L[1-9]\d*", level):
         raise ValueError("level must look like L1, L2, L3")
     artifact_id = next_artifact_id(root, subject, "NOTE", slug)
-    destination = output_dir or root / "artifacts" / subject
+    destination = output_dir if output_dir is not None else Path("artifacts") / subject
     if not destination.is_absolute():
         destination = root / destination
     destination.mkdir(parents=True, exist_ok=True)

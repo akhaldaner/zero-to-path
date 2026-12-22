@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stdout
 from io import StringIO
 from pathlib import Path
 import tempfile
@@ -219,6 +219,19 @@ class GenerationTests(unittest.TestCase):
                 create_note(root, "PY", "input-returns-str", "L1")
             self.assertEqual(path.read_text(encoding="utf-8"), "student work")
 
+    def test_new_note_relative_root_is_not_duplicated(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            root.mkdir()
+            self._root_with_map(str(root))
+            with chdir(directory):
+                path = create_note(Path("repo"), "PY", "input-returns-str", "L1")
+            expected = root / "artifacts" / "PY" / path.name
+            self.assertTrue(expected.is_file())
+            self.assertEqual(
+                path, Path("repo/artifacts/PY/PY-NOTE-004-input-returns-str.md")
+            )
+
 
 class WorkflowTests(unittest.TestCase):
     MAP_TEXT = """## 5. Текущий уровень и фокус
@@ -366,6 +379,14 @@ active_debt: none_recorded
             root = self._bundle_root(directory)
             with self.assertRaises(ValueError):
                 create_mentor_bundle(root, "chemistry")
+
+    def test_failed_mentor_bundle_leaves_no_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._bundle_root(directory)
+            (root / "README.md").unlink()
+            with self.assertRaises(ValueError):
+                create_mentor_bundle(root, "python")
+            self.assertFalse((root / ".local" / "mentor-python.md").exists())
 
     def test_cli_bundle_mentor_creates_local_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

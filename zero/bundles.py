@@ -52,11 +52,13 @@ repository: {REPOSITORY_URL}
 def create_mentor_bundle(
     root: Path, subject: str, output_dir: Path | None = None
 ) -> Path:
+    # Текст собирается до создания файла, чтобы ошибка не оставляла пустышку.
+    text = render_mentor_bundle(root, subject)
     destination_dir = output_dir or root / ".local"
     destination_dir.mkdir(parents=True, exist_ok=True)
     path = destination_dir / f"mentor-{subject.lower()}.md"
     with path.open("x", encoding="utf-8") as handle:
-        handle.write(render_mentor_bundle(root, subject))
+        handle.write(text)
     return path
 
 
