@@ -650,6 +650,9 @@ class RouteTests(unittest.TestCase):
 
     def test_hash_smoke_real_files_unchanged(self) -> None:
         before = guarded_hashes(DEFAULT_ROOT)
+        local_route = DEFAULT_ROOT / ".local" / "route_map.md"
+        local_route_existed = local_route.exists()
+        local_route_bytes = local_route.read_bytes() if local_route_existed else None
         with tempfile.TemporaryDirectory() as directory:
             root = self._init(directory)
             format_route_show(root)
@@ -658,7 +661,9 @@ class RouteTests(unittest.TestCase):
             self._patch(root, "route_version: 1", "route_version: 2")
             validate_route_map(root)
         self.assertEqual(guarded_hashes(DEFAULT_ROOT), before)
-        self.assertFalse((DEFAULT_ROOT / ".local" / "route_map.md").exists())
+        self.assertEqual(local_route.exists(), local_route_existed)
+        if local_route_existed:
+            self.assertEqual(local_route.read_bytes(), local_route_bytes)
 
 
 if __name__ == "__main__":
