@@ -40,6 +40,7 @@ secrets.json
 /artifacts/
 /PACT.md
 /GUIDEBOOK.md
+/AGENTS.md
 /SESSION_BUNDLE.local.md
 *.private.md
 
