@@ -33,6 +33,7 @@ from .session import (
     validate_session_file,
 )
 from .plan import build_plan, format_plan
+from .workflows import build_start, format_start
 from .route import (
     create_default_route_map,
     format_route_audit,
@@ -121,6 +122,11 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--recall-minutes", type=int, default=10)
     plan.add_argument("--date")
     plan.add_argument("--subject")
+    start = subparsers.add_parser("start")
+    start.add_argument("--minutes", type=int, required=True)
+    start.add_argument("--recall-minutes", type=int, default=10)
+    start.add_argument("--date")
+    start.add_argument("--subject")
     return parser
 
 
@@ -198,6 +204,21 @@ def main(argv: list[str] | None = None) -> int:
                 subject=args.subject,
             )
             print(format_plan(plan))
+            return 0
+        if args.command == "start":
+            on_date = (
+                args.date
+                if args.date is not None
+                else date.today().isoformat()
+            )
+            plan = build_start(
+                args.root,
+                on_date,
+                args.minutes,
+                recall_minutes=args.recall_minutes,
+                subject=args.subject,
+            )
+            print(format_start(plan))
             return 0
         if args.command == "validate-mastery":
             report = validate_mastery_file(args.path)

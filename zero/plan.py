@@ -7,15 +7,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
 from .maps import SUBJECT_CODES, SUBJECT_MAPS, parse_current_state
 from .recall import RecallItem, SubjectWindow, select_next_subject
-from .recall_io import collect_recall_queue
+from .recall_io import collect_recall_items, collect_recall_queue
 
 ITEM_MIN = 5
+UPCOMING_LIMIT = 5
 UNKNOWN = "unknown"
 NO_TASK_TEXT = "уточнить фактическую текущую задачу с ментором"
 
@@ -38,6 +39,8 @@ class StudyPlan:
     recall_status: str
     recall_used_min: int
     main_minutes: int
+    upcoming_recall: list[RecallItem] = field(default_factory=list)
+    upcoming_recall_total: int = 0
 
 
 def _checked_date(on_date: str) -> str:
@@ -91,6 +94,20 @@ def _earliest_due(root: Path, code: str, on_date: str) -> str:
     if not queue:
         return UNKNOWN
     return queue[0].next_recall
+
+
+def _upcoming_recalls(
+    root: Path, code: str, on_date: str
+) -> tuple[list[RecallItem], int]:
+    future = [
+        item
+        for item in collect_recall_items(root, code)
+        if item.state != "needs_mentor"
+        and item.next_recall != UNKNOWN
+        and item.next_recall > on_date
+    ]
+    future.sort(key=lambda item: (item.next_recall, item.topic_key))
+    return future[:UPCOMING_LIMIT], len(future)
 
 
 def _select_subject(root: Path, on_date: str, subject: str | None) -> str:
@@ -156,6 +173,10 @@ def build_plan(
     else:
         plan_task = NO_TASK_TEXT
 
+    upcoming_recall, upcoming_recall_total = _upcoming_recalls(
+        root, code, on_date
+    )
+
     return StudyPlan(
         on_date=on_date,
         minutes=minutes,
@@ -173,10 +194,12 @@ def build_plan(
         recall_status=recall_status,
         recall_used_min=recall_used_min,
         main_minutes=main_minutes,
+        upcoming_recall=upcoming_recall,
+        upcoming_recall_total=upcoming_recall_total,
     )
 
 
-def _mentor_lines(plan: StudyPlan) -> list[str]:
+def mentor_text_lines(plan: StudyPlan) -> list[str]:
     lines = [
         f"Предмет: {plan.subject} ({SUBJECT_CODES[plan.subject]}). Дата окна: {plan.on_date}.",
         f"Общий бюджет окна: {plan.minutes} минут. На recall разрешено: {plan.recall_budget_min} минут.",
@@ -200,11 +223,14 @@ def _mentor_lines(plan: StudyPlan) -> list[str]:
                 (
                     f"{number}. Тема {item.topic_key}, срок {item.next_recall}, 5 минут.",
                     "   Дай два вопроса на воспроизведение механизма и одно небольшое применение в уже изученном scope.",
-                    "   После моего ответа верни отдельный блок RECALL_RESULT с фактическими значениями:",
-                    f"   subject: {plan.subject}",
-                    f"   topic_key: {item.topic_key}",
-                    f"   date: {plan.on_date}",
-                    "   outcome: pass, fail или skip.",
+                    "   После моего ответа верни отдельный блок RECALL_RESULT с фактическими значениями. Напиши RECALL_RESULT отдельной строкой, затем один блок yaml. Допустимые значения в поле outcome: pass, fail или skip. В образце показан pass, подставь фактический:",
+                    "RECALL_RESULT",
+                    "```yaml",
+                    f"subject: {plan.subject}",
+                    f"topic_key: {item.topic_key}",
+                    f"date: {plan.on_date}",
+                    "outcome: pass",
+                    "```",
                 )
             )
     elif plan.recall_status == "budget_below_item":
@@ -219,7 +245,20 @@ def _mentor_lines(plan: StudyPlan) -> list[str]:
             (
                 f"После recall основное окно: {plan.main_minutes} минут по задаче: {plan.plan_task}",
                 "По итогу основного окна верни один честный SESSION_RESULT с фактическими результатами.",
+                "Перед блоком напиши SESSION_RESULT отдельной строкой и оформи результат одним блоком yaml. Заполни все поля фактически, не оставляй unknown там, где результат уже известен:",
+                "SESSION_RESULT",
+                "```yaml",
+                f"subject: {plan.subject}",
                 f"date: {plan.on_date}",
+                "duration_min: unknown",
+                "artifact_id: unknown",
+                "topic_key: unknown",
+                "result: unknown",
+                "evidence: unknown",
+                "debt: none_recorded",
+                "next_task: unknown",
+                f"recall_done: {'true' if plan.recall_queue else 'false'}",
+                "```",
             )
         )
     else:
@@ -233,9 +272,8 @@ def _mentor_lines(plan: StudyPlan) -> list[str]:
     return lines
 
 
-def format_plan(plan: StudyPlan) -> str:
+def plan_summary_lines(plan: StudyPlan) -> list[str]:
     lines = [
-        "plan: PASS",
         f"date: {plan.on_date}",
         f"minutes: {plan.minutes}",
         f"recall_budget_min: {plan.recall_budget_min}",
@@ -251,9 +289,26 @@ def format_plan(plan: StudyPlan) -> str:
         f"next_task: {plan.next_task}",
         f"active_debt: {plan.active_debt}",
         f"last_confirmed_session: {plan.last_confirmed_session}",
+        f"upcoming_recall_total: {plan.upcoming_recall_total}",
+        "upcoming_recall:",
+    ]
+    if plan.upcoming_recall:
+        lines.extend(
+            f"- {item.topic_key} | next_recall={item.next_recall} | stage={item.stage}"
+            for item in plan.upcoming_recall
+        )
+    else:
+        lines.append("- none")
+    return lines
+
+
+def format_plan(plan: StudyPlan) -> str:
+    lines = [
+        "plan: PASS",
+        *plan_summary_lines(plan),
         "write_performed: false",
         "",
         "mentor_text:",
+        *mentor_text_lines(plan),
     ]
-    lines.extend(_mentor_lines(plan))
     return "\n".join(lines)
