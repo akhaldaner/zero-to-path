@@ -208,18 +208,18 @@ def _replace_recall_row(text: str, item: RecallItem) -> str:
     return updated
 
 
-def preview_recall(root: Path, result_path: Path) -> RecallPreview:
-    report = parse_recall_result(result_path.read_text(encoding="utf-8"))
+def preview_recall_text(
+    report: RecallResultReport, map_path: Path, text: str
+) -> RecallPreview:
+    """Строит preview recall по уже прочитанному тексту карты."""
     preview = RecallPreview(report=report)
     if not report.ok:
         return preview
 
     values = report.values
-    map_path = _map_path(root, values["subject"])
     if not map_path.is_file():
         report.errors.append(f"subject map is missing: {map_path}")
         return preview
-    text = map_path.read_text(encoding="utf-8")
     topic_dates = {row.topic_key: row.confirmed_date for row in parse_topic_rows(text)}
     items, errors = parse_recall_items(text, values["subject"], topic_dates)
     if errors:
@@ -258,6 +258,19 @@ def preview_recall(root: Path, result_path: Path) -> RecallPreview:
     preview.updated_text = updated_text
     preview.map_path = map_path
     return preview
+
+
+def preview_recall(root: Path, result_path: Path) -> RecallPreview:
+    report = parse_recall_result(result_path.read_text(encoding="utf-8"))
+    if not report.ok:
+        return RecallPreview(report=report)
+    map_path = _map_path(root, report.values["subject"])
+    text = (
+        map_path.read_text(encoding="utf-8")
+        if map_path.is_file()
+        else ""
+    )
+    return preview_recall_text(report, map_path, text)
 
 
 def apply_recall(root: Path, result_path: Path) -> tuple[RecallPreview, bool]:
@@ -318,15 +331,10 @@ def format_recall_apply(
     return "\n".join(lines)
 
 
-def collect_recall_queue(
-    root: Path,
-    on_date: str,
-    budget_min: int,
-    subject: str | None = None,
-    item_min: int = 5,
+def collect_recall_items(
+    root: Path, subject: str | None = None
 ) -> list[RecallItem]:
-    if not _valid_iso_date(on_date):
-        raise ValueError("date must be YYYY-MM-DD")
+    """Читает темы повторения и заполняет стартовый срок из confirmed_date."""
     codes = [subject] if subject is not None else list(SUBJECT_CODES)
     items: list[RecallItem] = []
     for code in codes:
@@ -343,6 +351,19 @@ def collect_recall_queue(
         if errors:
             raise ValueError(f"invalid recall table in {map_path}: {'; '.join(errors)}")
         items.extend(bootstrap_next_recall(item) for item in parsed)
+    return items
+
+
+def collect_recall_queue(
+    root: Path,
+    on_date: str,
+    budget_min: int,
+    subject: str | None = None,
+    item_min: int = 5,
+) -> list[RecallItem]:
+    if not _valid_iso_date(on_date):
+        raise ValueError("date must be YYYY-MM-DD")
+    items = collect_recall_items(root, subject)
     return build_due_queue(items, on_date, budget_min, item_min)
 
 

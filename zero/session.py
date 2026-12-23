@@ -165,23 +165,18 @@ def _replace_in_state_section(text: str, key: str, value: str) -> str:
     return text[: match.start("body")] + new_body + text[match.end("body"):]
 
 
-def preview_session(root: Path, session_path: Path) -> SessionPreview:
-    report = validate_session_file(session_path)
+def preview_session_text(
+    report: SessionReport, map_path: Path, original: str
+) -> SessionPreview:
+    """Строит preview по уже прочитанному тексту карты без чтения и записи диска."""
     preview = SessionPreview(report=report)
     if not report.ok:
         return preview
-
     subject_key = SUBJECT_CODES.get(report.values["subject"])
     if subject_key is None:
         report.errors.append(f"unsupported subject map: {report.values['subject']}")
         return preview
-    map_path = root / "map_of_content" / SUBJECT_MAPS[subject_key]
     preview.map_path = map_path
-    try:
-        original = map_path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        report.errors.append(f"subject map is missing: {map_path}")
-        return preview
 
     # Наличие и старые значения берем только из канонического раздела состояния,
     # а не поиском по всему документу, где ключ может встретиться в примере.
@@ -226,6 +221,23 @@ def preview_session(root: Path, session_path: Path) -> SessionPreview:
             )
         )
     return preview
+
+
+def preview_session(root: Path, session_path: Path) -> SessionPreview:
+    report = validate_session_file(session_path)
+    if not report.ok:
+        return SessionPreview(report=report)
+    subject_key = SUBJECT_CODES.get(report.values["subject"])
+    if subject_key is None:
+        report.errors.append(f"unsupported subject map: {report.values['subject']}")
+        return SessionPreview(report=report)
+    map_path = root / "map_of_content" / SUBJECT_MAPS[subject_key]
+    try:
+        original = map_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        report.errors.append(f"subject map is missing: {map_path}")
+        return SessionPreview(report=report)
+    return preview_session_text(report, map_path, original)
 
 
 def format_session_preview(preview: SessionPreview) -> str:

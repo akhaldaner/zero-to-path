@@ -33,6 +33,16 @@ from .session import (
     validate_session_file,
 )
 from .plan import build_plan, format_plan
+from .workflows import (
+    apply_record_draft,
+    build_start,
+    format_record_apply,
+    format_record_preview,
+    format_start,
+    preview_existing_record,
+    preview_new_record,
+)
+from .messages import RECORD_PASTE_HINT, RECORD_WRITE_NEEDS_DRAFT
 from .route import (
     create_default_route_map,
     format_route_audit,
@@ -121,6 +131,14 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--recall-minutes", type=int, default=10)
     plan.add_argument("--date")
     plan.add_argument("--subject")
+    start = subparsers.add_parser("start")
+    start.add_argument("--minutes", type=int, required=True)
+    start.add_argument("--recall-minutes", type=int, default=10)
+    start.add_argument("--date")
+    start.add_argument("--subject")
+    record = subparsers.add_parser("record")
+    record.add_argument("--draft")
+    record.add_argument("--write", action="store_true")
     return parser
 
 
@@ -199,6 +217,39 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(format_plan(plan))
             return 0
+        if args.command == "start":
+            on_date = (
+                args.date
+                if args.date is not None
+                else date.today().isoformat()
+            )
+            plan = build_start(
+                args.root,
+                on_date,
+                args.minutes,
+                recall_minutes=args.recall_minutes,
+                subject=args.subject,
+            )
+            print(format_start(plan))
+            return 0
+        if args.command == "record":
+            if args.write and args.draft is None:
+                raise ValueError(RECORD_WRITE_NEEDS_DRAFT)
+            if args.draft is not None:
+                if args.write:
+                    preview, write_performed = apply_record_draft(
+                        args.root, args.draft
+                    )
+                    print(format_record_apply(preview, write_performed))
+                    return 0 if write_performed else 1
+                preview = preview_existing_record(args.root, args.draft)
+            else:
+                print(RECORD_PASTE_HINT, file=sys.stderr)
+                preview = preview_new_record(args.root, sys.stdin.read())
+            print(format_record_preview(preview))
+            if not preview.ok:
+                return 1
+            return 2 if preview.changes else 0
         if args.command == "validate-mastery":
             report = validate_mastery_file(args.path)
             print(format_mastery_report(report))
