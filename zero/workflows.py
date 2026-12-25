@@ -220,17 +220,17 @@ def build_record_preview(root: Path, source_text: str) -> RecordPreview:
     for c in candidates:
         body = "\n".join(c.lines)
         if c.kind == "recall":
-            r = parse_recall_result(body)
-            recall_reports.append(r)
-            if not r.ok:
+            recall_r = parse_recall_result(body)
+            recall_reports.append(recall_r)
+            if not recall_r.ok:
                 label = f"RECALL_RESULT #{len(recall_reports)}"
-                preview.errors.extend(f"{label}: {err}" for err in r.errors)
+                preview.errors.extend(f"{label}: {err}" for err in recall_r.errors)
         elif c.kind == "session":
-            r = parse_session_result(body)
-            session_reports.append(r)
-            if not r.ok:
+            session_r = parse_session_result(body)
+            session_reports.append(session_r)
+            if not session_r.ok:
                 label = f"SESSION_RESULT #{len(session_reports)}"
-                preview.errors.extend(f"{label}: {err}" for err in r.errors)
+                preview.errors.extend(f"{label}: {err}" for err in session_r.errors)
     if preview.errors:
         return preview
     if len(session_reports) > 1:
@@ -263,7 +263,8 @@ def build_record_preview(root: Path, source_text: str) -> RecordPreview:
         preview.errors.append(f"subject map is missing: {map_path}")
         return preview
     original = map_path.read_text(encoding="utf-8")
-    current_text, changes = original, []
+    current_text: str = original
+    changes: list[str] = []
 
     for r in recall_reports:
         v, topic = r.values, r.values["topic_key"]
@@ -404,7 +405,7 @@ def preview_existing_record(root: Path, draft_id: str) -> RecordPreview:
 
 def apply_record_draft(root: Path, draft_id: str) -> tuple[RecordPreview, bool]:
     meta = _load_meta(root, draft_id)
-    status = meta.get("status")
+    status = str(meta.get("status"))
     errors_by_status = {
         "applied": f"черновик уже записан (защита от повтора): {draft_id}",
         "invalid": f"черновик не прошел проверку: {draft_id}",

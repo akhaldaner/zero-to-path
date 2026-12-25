@@ -15,7 +15,6 @@ from zero.route import (
     DEFAULT_ROUTE_MAP,
     SECTION_NAMES,
     create_default_route_map,
-    format_route_audit,
     format_route_show,
     format_route_tracker,
     route_map_path,

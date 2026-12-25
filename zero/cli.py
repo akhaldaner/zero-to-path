@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 import sys
 
-from .bundles import create_mentor_bundle, create_route_bundle, create_route_bundle
+from .bundles import create_mentor_bundle, create_route_bundle
 from .generation import create_note
 from .mastery import (
     apply_mastery,
@@ -43,13 +43,6 @@ from .workflows import (
     preview_new_record,
 )
 from .messages import RECORD_PASTE_HINT, RECORD_WRITE_NEEDS_DRAFT
-from .route import (
-    create_default_route_map,
-    format_route_audit,
-    format_route_show,
-    format_route_tracker,
-    validate_route_map,
-)
 from .route import (
     create_default_route_map,
     format_route_audit,
@@ -146,9 +139,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.command == "audit":
-            report = audit_repository(args.root)
-            print(format_audit(report))
-            return 0 if report.ok else 1
+            audit_report = audit_repository(args.root)
+            print(format_audit(audit_report))
+            return 0 if audit_report.ok else 1
         if args.command == "show":
             print(format_subject_show(args.root, args.subject))
             return 0
@@ -166,11 +159,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "verify-note":
             text = args.path.read_text(encoding="utf-8")
             require_examples = require_examples_from_map(args.root, text)
-            report = verify_note(
+            verify_report = verify_note(
                 args.path, require_executable_examples=require_examples
             )
-            print(format_verification(report))
-            return 0 if report.ok else 1
+            print(format_verification(verify_report))
+            return 0 if verify_report.ok else 1
         if args.command == "recall":
             on_date = args.date or date.today().isoformat()
             queue = collect_recall_queue(
@@ -179,33 +172,33 @@ def main(argv: list[str] | None = None) -> int:
             print(format_recall_queue(queue, on_date, args.budget_min))
             return 0
         if args.command == "preview-recall":
-            preview = preview_recall(args.root, args.path)
-            print(format_recall_preview(preview))
-            return 0 if preview.ok else 1
+            recall_preview = preview_recall(args.root, args.path)
+            print(format_recall_preview(recall_preview))
+            return 0 if recall_preview.ok else 1
         if args.command == "apply-recall":
             if not args.write:
-                preview = preview_recall(args.root, args.path)
-                print(format_recall_apply(preview, False, False))
-                return 1 if not preview.ok else 2
-            preview, write_performed = apply_recall(args.root, args.path)
-            print(format_recall_apply(preview, True, write_performed))
-            return 0 if preview.ok else 1
+                recall_preview = preview_recall(args.root, args.path)
+                print(format_recall_apply(recall_preview, False, False))
+                return 1 if not recall_preview.ok else 2
+            recall_preview, write_performed = apply_recall(args.root, args.path)
+            print(format_recall_apply(recall_preview, True, write_performed))
+            return 0 if recall_preview.ok else 1
         if args.command == "validate-session":
-            report = validate_session_file(args.path)
-            print(format_session_report(report))
-            return 0 if report.ok else 1
+            session_report = validate_session_file(args.path)
+            print(format_session_report(session_report))
+            return 0 if session_report.ok else 1
         if args.command == "preview-session":
-            preview = preview_session(args.root, args.path)
-            print(format_session_preview(preview))
-            return 0 if preview.ok else 1
+            session_preview = preview_session(args.root, args.path)
+            print(format_session_preview(session_preview))
+            return 0 if session_preview.ok else 1
         if args.command == "apply-session":
             if not args.write:
-                preview = preview_session(args.root, args.path)
-                print(format_session_apply(preview, False, False))
-                return 1 if not preview.ok else 2
-            preview, write_performed = apply_session(args.root, args.path)
-            print(format_session_apply(preview, True, write_performed))
-            return 0 if preview.ok else 1
+                session_preview = preview_session(args.root, args.path)
+                print(format_session_apply(session_preview, False, False))
+                return 1 if not session_preview.ok else 2
+            session_preview, write_performed = apply_session(args.root, args.path)
+            print(format_session_apply(session_preview, True, write_performed))
+            return 0 if session_preview.ok else 1
         if args.command == "plan":
             on_date = args.date or date.today().isoformat()
             plan = build_plan(
@@ -237,48 +230,48 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(RECORD_WRITE_NEEDS_DRAFT)
             if args.draft is not None:
                 if args.write:
-                    preview, write_performed = apply_record_draft(
+                    record_preview, write_performed = apply_record_draft(
                         args.root, args.draft
                     )
-                    print(format_record_apply(preview, write_performed))
+                    print(format_record_apply(record_preview, write_performed))
                     return 0 if write_performed else 1
-                preview = preview_existing_record(args.root, args.draft)
+                record_preview = preview_existing_record(args.root, args.draft)
             else:
                 print(RECORD_PASTE_HINT, file=sys.stderr)
-                preview = preview_new_record(args.root, sys.stdin.read())
-            print(format_record_preview(preview))
-            if not preview.ok:
+                record_preview = preview_new_record(args.root, sys.stdin.read())
+            print(format_record_preview(record_preview))
+            if not record_preview.ok:
                 return 1
-            return 2 if preview.changes else 0
+            return 2 if record_preview.changes else 0
         if args.command == "validate-mastery":
-            report = validate_mastery_file(args.path)
-            print(format_mastery_report(report))
-            return 0 if report.ok else 1
+            mastery_report = validate_mastery_file(args.path)
+            print(format_mastery_report(mastery_report))
+            return 0 if mastery_report.ok else 1
         if args.command == "preview-mastery":
-            preview = preview_mastery(args.root, args.path)
-            print(format_mastery_preview(preview))
-            return 0 if preview.ok else 1
+            mastery_preview = preview_mastery(args.root, args.path)
+            print(format_mastery_preview(mastery_preview))
+            return 0 if mastery_preview.ok else 1
         if args.command == "apply-mastery":
             if not args.write:
-                preview = preview_mastery(args.root, args.path)
-                print(format_mastery_apply(preview, False, False))
-                if not preview.ok:
+                mastery_preview = preview_mastery(args.root, args.path)
+                print(format_mastery_apply(mastery_preview, False, False))
+                if not mastery_preview.ok:
                     return 1
-                return 2 if preview.changes else 0
-            preview, write_performed = apply_mastery(args.root, args.path)
-            print(format_mastery_apply(preview, True, write_performed))
-            return 0 if preview.ok else 1
+                return 2 if mastery_preview.changes else 0
+            mastery_preview, write_performed = apply_mastery(args.root, args.path)
+            print(format_mastery_apply(mastery_preview, True, write_performed))
+            return 0 if mastery_preview.ok else 1
         if args.command == "route":
             if args.route_command == "init":
                 path = create_default_route_map(args.root)
                 print(f"created: {path}")
                 return 0
-            report = validate_route_map(args.root)
+            route_report = validate_route_map(args.root)
             if args.route_command == "audit":
-                print(format_route_audit(report))
-                return 0 if report.ok else 1
-            if not report.ok:
-                print(format_route_audit(report))
+                print(format_route_audit(route_report))
+                return 0 if route_report.ok else 1
+            if not route_report.ok:
+                print(format_route_audit(route_report))
                 return 1
             if args.route_command == "show":
                 print(format_route_show(args.root))
@@ -291,39 +284,9 @@ def main(argv: list[str] | None = None) -> int:
             if not audit.ok:
                 print(format_audit(audit))
                 return 1
-            report = validate_route_map(args.root)
-            if not report.ok:
-                print(format_route_audit(report))
-                return 1
-            path = create_route_bundle(args.root, args.output_dir)
-            print(f"created: {path}")
-            return 0
-        if args.command == "route":
-            if args.route_command == "init":
-                path = create_default_route_map(args.root)
-                print(f"created: {path}")
-                return 0
-            report = validate_route_map(args.root)
-            if args.route_command == "audit":
-                print(format_route_audit(report))
-                return 0 if report.ok else 1
-            if not report.ok:
-                print(format_route_audit(report))
-                return 1
-            if args.route_command == "show":
-                print(format_route_show(args.root))
-                return 0
-            if args.route_command == "tracker":
-                print(format_route_tracker(args.root))
-                return 0
-        if args.command == "bundle" and args.bundle_command == "route":
-            audit = audit_repository(args.root)
-            if not audit.ok:
-                print(format_audit(audit))
-                return 1
-            report = validate_route_map(args.root)
-            if not report.ok:
-                print(format_route_audit(report))
+            route_report = validate_route_map(args.root)
+            if not route_report.ok:
+                print(format_route_audit(route_report))
                 return 1
             path = create_route_bundle(args.root, args.output_dir)
             print(f"created: {path}")

@@ -16,5 +16,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: python3 -m pip install ruff==0.17.8 mypy==2.5.0
+      - run: python3 -m ruff check zero tests
+      - run: python3 -m mypy zero
       - run: python3 -m unittest discover -s tests -v
       - run: python3 -m zero audit
