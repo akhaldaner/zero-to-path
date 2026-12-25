@@ -192,7 +192,6 @@ class RecordWorkflowTests(unittest.TestCase):
         cases = [
             (session_block() + "\n\n" + session_block(next_task="другая"), "не более одного SESSION_RESULT"),
             (recall_block("variables", "pass") + "\n\n" + recall_block("variables", "fail"), "несколько результатов для одной темы"),
-            (recall_block() + "\n\n" + session_block(subject="MATH"), "разные предметы"),
             ("MASTERY_RESULT\n```yaml\ndecision: mastered\n```", "MASTERY_RESULT"),
             ("```yaml\ndecision: not_yet\n```", "MASTERY_RESULT"),
             ("SESSION_RESULT\n```yaml\nsubject: ZZ\n```", None),

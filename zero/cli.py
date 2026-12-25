@@ -33,6 +33,14 @@ from .session import (
     validate_session_file,
 )
 from .plan import build_plan, format_plan
+from .journal import (
+    apply_restore,
+    format_restore_apply,
+    format_restore_list,
+    format_restore_preview,
+    preview_restore,
+    read_journal,
+)
 from .workflows import (
     apply_record_draft,
     build_start,
@@ -42,7 +50,7 @@ from .workflows import (
     preview_existing_record,
     preview_new_record,
 )
-from .messages import RECORD_PASTE_HINT, RECORD_WRITE_NEEDS_DRAFT
+from .messages import RECORD_PASTE_HINT, RECORD_WRITE_NEEDS_DRAFT, RESTORE_WRITE_NEEDS_ENTRY
 from .route import (
     create_default_route_map,
     format_route_audit,
@@ -132,6 +140,10 @@ def build_parser() -> argparse.ArgumentParser:
     record = subparsers.add_parser("record")
     record.add_argument("--draft")
     record.add_argument("--write", action="store_true")
+    record.add_argument("--allow-duplicate", action="store_true")
+    restore = subparsers.add_parser("restore")
+    restore.add_argument("--entry")
+    restore.add_argument("--write", action="store_true")
     return parser
 
 
@@ -231,18 +243,38 @@ def main(argv: list[str] | None = None) -> int:
             if args.draft is not None:
                 if args.write:
                     record_preview, write_performed = apply_record_draft(
-                        args.root, args.draft
+                        args.root, args.draft, allow_duplicate=args.allow_duplicate
                     )
                     print(format_record_apply(record_preview, write_performed))
                     return 0 if write_performed else 1
-                record_preview = preview_existing_record(args.root, args.draft)
+                record_preview = preview_existing_record(
+                    args.root, args.draft, allow_duplicate=args.allow_duplicate
+                )
             else:
                 print(RECORD_PASTE_HINT, file=sys.stderr)
-                record_preview = preview_new_record(args.root, sys.stdin.read())
+                record_preview = preview_new_record(
+                    args.root, sys.stdin.read(), allow_duplicate=args.allow_duplicate
+                )
             print(format_record_preview(record_preview))
             if not record_preview.ok:
                 return 1
             return 2 if record_preview.changes else 0
+        if args.command == "restore":
+            if args.write and args.entry is None:
+                raise ValueError(RESTORE_WRITE_NEEDS_ENTRY)
+            if args.entry is None:
+                journal_entries_list = read_journal(args.root)
+                print(format_restore_list(journal_entries_list))
+                return 0
+            if not args.write:
+                restore_preview = preview_restore(args.root, args.entry)
+                print(format_restore_preview(restore_preview))
+                if not restore_preview.ok:
+                    return 1
+                return 2 if restore_preview.has_changes else 0
+            restore_preview, restore_performed = apply_restore(args.root, args.entry)
+            print(format_restore_apply(restore_preview, restore_performed))
+            return 0
         if args.command == "validate-mastery":
             mastery_report = validate_mastery_file(args.path)
             print(format_mastery_report(mastery_report))

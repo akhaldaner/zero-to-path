@@ -24,7 +24,7 @@ RECORD_NO_BLOCKS = "результатные блоки не найдены во
 RECORD_MIXED_SUBJECTS = (
     "пакет содержит разные предметы: применяй пакеты отдельно для каждого предмета"
 )
-RECORD_MULTI_SESSION = "в пакете допустим не более одного SESSION_RESULT"
+RECORD_MULTI_SESSION = "на одном предмете допустим не более одного SESSION_RESULT в пакете"
 RECORD_DUPLICATE_TOPIC = "в пакете несколько результатов для одной темы повторения"
 RECORD_MASTERY_UNSUPPORTED = (
     "MASTERY_RESULT не поддерживается сценарием record: используй отдельные команды "
@@ -43,3 +43,22 @@ RECORD_READY_NEXT = (
     "python3 -m zero record --draft {draft_id} --write"
 )
 RECORD_DONE_TEXT = "Черновик записан один раз. Повторная запись этого же черновика заблокирована."
+
+RECORD_DUPLICATE_IMPORT = "результат уже записан ранее (защита от повторного импорта)"
+RESTORE_WRITE_NEEDS_ENTRY = (
+    "запись восстановления --write возможна только по явному --entry ID: "
+    "сначала выполни python3 -m zero restore и выбери запись журнала"
+)
+RESTORE_INVALID_ENTRY_ID = "некорректный ID записи журнала (ожидается 12 символов hex): {entry_id}"
+RESTORE_NO_ACTIVE_ENTRIES = "в журнале нет активных записей для восстановления"
+RESTORE_ENTRY_NOT_FOUND = "запись журнала не найдена: {entry_id}"
+RESTORE_ENTRY_ALREADY_REVERTED = "запись журнала уже откачена ранее: {entry_id}"
+RESTORE_NOT_LATEST = (
+    "откат выполняется строго в обратном порядке: сначала восстанови последнюю активную запись "
+    "{latest_id}, затем {entry_id}"
+)
+RESTORE_MAP_CHANGED = (
+    "карта изменилась после этой записи, автоматический откат небезопасен: {map_name}. "
+    "Сверь diff с бэкапом вручную или восстанови из своего git-коммита карты"
+)
+RESTORE_BACKUP_MISSING = "файл резервной копии не найден или поврежден: {backup_path}"
