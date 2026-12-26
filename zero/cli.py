@@ -24,6 +24,8 @@ from .maps import (
     format_subject_show,
     next_artifact_id,
 )
+from .doctor import format_doctor_report, run_doctor
+from .menu import run_menu
 from .session import (
     apply_session,
     format_session_apply,
@@ -76,8 +78,9 @@ from .verification import (
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="zero")
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
-    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers = parser.add_subparsers(dest="command", required=False)
     subparsers.add_parser("audit")
+    subparsers.add_parser("doctor")
     show = subparsers.add_parser("show")
     show.add_argument("subject")
     next_id = subparsers.add_parser("next-id")
@@ -150,6 +153,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command is None:
+            return run_menu(args.root)
+        if args.command == "doctor":
+            doctor_report = run_doctor(args.root)
+            print(format_doctor_report(doctor_report))
+            return 0 if doctor_report.ok else 1
         if args.command == "audit":
             audit_report = audit_repository(args.root)
             print(format_audit(audit_report))
